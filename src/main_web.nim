@@ -50,6 +50,7 @@ import ./core/navigation_vm
 import ./core/references
 import ./core/search_vm
 import ./core/server_search
+import ./core/server_search_vm
 import ./core/theme_vm
 import ./core/openapi
 import ./core/api_reference_vm
@@ -648,22 +649,22 @@ proc fetchSearchIndex(url: cstring; onLoaded: proc(text: cstring) {.closure.}) {
   ## shims, unless they provide one) silently no-ops. Wrapped as an IIFE
   ## over its own JS-local params for the same reason as `eventIsCmdK`.
 
-proc fetchSearchResults(url: cstring; onLoaded: proc(text: cstring) {.closure.}) {.importcpp:
-  "(function(u,cb){try{if(typeof fetch==='undefined'){return;}fetch(u).then(function(resp){return resp.text();}).then(function(t){cb(t);}).catch(function(){});}catch(e){}})(#, #)".}
+proc fetchSearchResults(url: cstring; onLoaded: proc(text: cstring) {.closure.};
+                        onFailed: proc(message: cstring) {.closure.}) {.importcpp:
+  "(function(u,cb,eb){try{if(typeof fetch==='undefined'){eb('fetch is not available');return;}fetch(u).then(function(resp){return resp.text();}).then(function(t){cb(t);}).catch(function(e){eb(String(e));});}catch(e){eb(String(e));}})(#, #, #)".}
   ## M12 deliverable 2: fetches the server search endpoint's JSON response
-  ## body for one debounced query and hands its raw text to `cb` (parsed by
-  ## `server_search.parseSearchResultsJson`). Same guarded fetch-text shape
-  ## as `fetchSearchIndex`; a distinct name because it hits the live search
-  ## API per keystroke-burst, not the one-shot index artifact.
+  ## body for one query and hands its raw text to `cb` (parsed by
+  ## `server_search.parseSearchResultsJson`), or why it failed to `eb`.
+  ## Same guarded fetch-text shape as `fetchSearchIndex`; a distinct name
+  ## because it hits the live search API per settled query, not the
+  ## one-shot index artifact.
 
-proc setTimeoutMs(cb: proc() {.closure.}; ms: int) {.importcpp:
-  "(function(f,d){if(typeof setTimeout!=='undefined'){setTimeout(f,d);}else{f();}})(#, #)".}
-  ## M12 deliverable 2 (server search): schedules the debounced server
-  ## request. Wrapped so a host without `setTimeout` (a bare test shim)
-  ## invokes the callback synchronously instead of dropping it -- the
-  ## `Debouncer` generation-token check inside still guarantees only the
-  ## latest keystroke actually fetches, so a synchronous host just fires
-  ## every callback and coalesces to the same single request.
+proc fetchTransport(url: string; onText: proc(text: string) {.closure.};
+                    onError: proc(message: string) {.closure.}) =
+  ## The browser's `server_search_vm.SearchTransport`: `fetch`.
+  fetchSearchResults(cstring(url),
+    proc(text: cstring) = onText($text),
+    proc(message: cstring) = onError($message))
 
 proc wireSearchOverlay[R](r: R; frame: Node) =
   ## Finds the overlay (`searchOverlayClass`) inside `frame` by class --
@@ -703,30 +704,27 @@ proc wireSearchOverlay[R](r: R; frame: Node) =
   var vm = newSearchViewModel()
   var index = SearchIndex()
   var indexFetchStarted = false
-  var debouncer = newDebouncer(searchCfg.debounceMs)
 
   proc rerender() =
     r.clearChildren(resultsEl)
     r.appendChild(resultsEl, renderSearchOverlayResultsContent[R, Node](r, vm))
 
-  proc runServerQuery() =
-    ## Server-API path: coalesce this keystroke via the `Debouncer`
-    ## generation token, and only the last keystroke of a burst actually
-    ## fetches -- the ranked results come back already-scored from the
-    ## endpoint and are installed verbatim (`setResultsFromServer`), never
-    ## re-ranked client-side.
-    let q = $getInputValue(inputEl)
-    let token = onInput(debouncer)
-    setTimeoutMs(proc() =
-      if not shouldFire(debouncer, token): return
-      fetchSearchResults(cstring(buildSearchRequestUrl(searchCfg.endpoint, q)),
-        proc(text: cstring) =
-          vm = setResultsFromServer(vm, q, parseSearchResultsJson($text))
-          rerender()), debouncer.intervalMs)
+  ## Server-API path: each keystroke is the server search ViewModel's
+  ## query. It waits out the debounce, sends one request per settled query
+  ## and drops the answer of a query that was replaced or cleared, so the
+  ## results installed here (verbatim, already ranked by the endpoint:
+  ## `setResultsFromServer`) always answer what the reader typed last.
+  let serverSearch =
+    if isServerMode:
+      newServerSearchViewModel(searchCfg, fetchTransport,
+        onResults = proc(q: string; results: seq[SearchResult]) =
+          vm = setResultsFromServer(vm, q, results)
+          rerender())
+    else: nil
 
   proc runQuery() =
     if isServerMode:
-      runServerQuery()
+      serverSearch.search($getInputValue(inputEl))
     else:
       vm = setQuery(vm, index, $getInputValue(inputEl))
       rerender()
@@ -747,6 +745,8 @@ proc wireSearchOverlay[R](r: R; frame: Node) =
     setAttribute(overlayEl, cstring(searchOpenAttr), "false")
     setAttribute(overlayEl, "hidden", "hidden")
     setInputValue(inputEl, "")
+    if serverSearch != nil:
+      serverSearch.clear() # a request in flight answers nothing now
     vm = newSearchViewModel()
     rerender()
 

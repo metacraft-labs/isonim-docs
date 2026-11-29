@@ -75,6 +75,9 @@ tests/docs/test_content_components
 tests/docs/test_plugin_hooks
 tests/tokens/test_token_css_emitter
 tests/docs/test_server_search
+tests/docs/test_server_search_vm
+tests/docs/test_llms_txt_generation
+tests/docs/test_markdown_emphasis_and_wrapped_lists
 tests/docs/test_optional_config_hooks_are_noops_when_unset
 tests/docs/test_nginx_target
 tests/docs/test_dev_server

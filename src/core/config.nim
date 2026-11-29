@@ -35,8 +35,8 @@ type
     ## leaves `mode == smClientIndex`, so search behaves exactly as it did
     ## before M12 unless a site turns the server path on. `endpoint` is the
     ## server API path the client `fetch`es in `smServerApi` mode;
-    ## `debounceMs` is how long the client coalesces keystrokes before
-    ## firing one server request (see `server_search.Debouncer`).
+    ## `debounceMs` is how long a query must stay unchanged before the
+    ## client sends its request (see `server_search_vm`).
     mode*: SearchMode
     endpoint*: string
     debounceMs*: int

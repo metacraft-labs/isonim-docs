@@ -4,7 +4,10 @@
 ## Proves the server-side search integration (`src/core/server_search.nim`)
 ## and its config toggle, entirely through in-memory values -- no
 ## filesystem, no real network, no real timers -- so the exact same
-## assertions hold on both backends:
+## assertions hold on both backends. The debounce cases use a recording
+## transport in place of the browser's `fetch` (MOCK POLICY: it only lists
+## the URLs a ViewModel sent, which is what those cases assert; the
+## ViewModel, its timers on fake time and the reactive core are real):
 ##
 ##  * the config TOGGLE (`dispatchFor`): server mode routes queries to the
 ##    API, and toggled OFF (or a blank endpoint) the client-index path is
@@ -12,16 +15,20 @@
 ##    index path must still work";
 ##  * the pluggable BACKEND interface exercised through the MOCK backend
 ##    (`newMockBackend`), plus the proxy + sqlite adapters' contracts;
-##  * DEBOUNCING (`Debouncer`): a burst of keystrokes fires exactly one
-##    query -- the last;
+##  * DEBOUNCING (`server_search_vm.ServerSearchViewModel`, on a
+##    `FakeAsyncContext`): a burst of keystrokes fires exactly one query --
+##    the last; the answers to those queries are covered by
+##    `test_server_search_vm.nim`;
 ##  * the request/response WIRE (URL build, query-string parse, results
 ##    JSON round-trip) the client and server agree on;
 ##  * the SSR overlay carrying the resolved mode/endpoint onto the page so
 ##    the client can read the toggle without inline config.
 
 import std/[unittest, strutils]
+import nim_everywhere
 import ../../src/core/search_vm
 import ../../src/core/server_search
+import ../../src/core/server_search_vm
 import ../../src/core/config
 import ../../src/components/search_view
 
@@ -132,25 +139,52 @@ suite "server search -- pluggable proxy + sqlite backends (Tier 1, dual-target)"
     check results[0].summary == "from sqlite"
     check results[0].score == 7
 
+proc serverCfg(debounceMs = defaultSearchDebounceMs): ServerSearchConfig =
+  ServerSearchConfig(mode: smServerApi, endpoint: "/api/search", debounceMs: debounceMs)
+
+proc recordingTransport(sent: ref seq[string]): SearchTransport =
+  ## Records the URL of every request; never answers (the answers are
+  ## `test_server_search_vm.nim`'s).
+  result = proc(url: string; onText: proc(text: string) {.closure.};
+                onError: proc(message: string) {.closure.}) =
+    sent[].add url
+
 suite "server search -- debounce coalescing (Tier 1, dual-target)":
   test "a burst of keystrokes fires exactly the last query, not the earlier ones":
-    var d = newDebouncer(200)
-    let t1 = onInput(d) # user types "s"
-    let t2 = onInput(d) # "si"
-    let t3 = onInput(d) # "sig"
-    check shouldFire(d, t1) == false # superseded
-    check shouldFire(d, t2) == false # superseded
-    check shouldFire(d, t3) == true  # the latest -- the only one that fires
+    let ctx = newFakeAsyncContext()
+    ctx.install()
+    defer: ctx.uninstall()
+    let sent = new(seq[string])
+    let vm = newServerSearchViewModel(serverCfg(200), recordingTransport(sent))
+    vm.search("s")   # user types "s"
+    ctx.advance(50)
+    vm.search("si")  # "si"
+    ctx.advance(50)
+    vm.search("sig") # "sig"
+    ctx.advance(199)
+    check sent[].len == 0 # still within the interval of the last keystroke
+    ctx.advance(1)
+    check buildSearchRequestUrl("/api/search", "s") notin sent[]  # superseded
+    check buildSearchRequestUrl("/api/search", "si") notin sent[] # superseded
+    check sent[] == @[buildSearchRequestUrl("/api/search", "sig")] # the latest -- the only one that fires
+    vm.dispose()
 
   test "a settled keystroke (no newer input) fires":
-    var d = newDebouncer()
-    let t = onInput(d)
-    check shouldFire(d, t) == true
+    let ctx = newFakeAsyncContext()
+    ctx.install()
+    defer: ctx.uninstall()
+    let sent = new(seq[string])
+    let vm = newServerSearchViewModel(serverCfg(), recordingTransport(sent))
+    vm.search("s")
+    ctx.advance(defaultSearchDebounceMs)
+    check sent[] == @[buildSearchRequestUrl("/api/search", "s")]
+    vm.dispose()
 
-  test "the debouncer carries the configured interval for the client's timer":
-    check newDebouncer(350).intervalMs == 350
-    check newDebouncer().intervalMs == defaultSearchDebounceMs
-    check newDebouncer(-5).intervalMs == 0 # clamped, never a negative delay
+  test "the ViewModel carries the configured interval for the client's timer":
+    let sent = new(seq[string])
+    check newServerSearchViewModel(serverCfg(350), recordingTransport(sent)).debounceMs == 350
+    check newServerSearchViewModel(serverCfg(), recordingTransport(sent)).debounceMs == defaultSearchDebounceMs
+    check newServerSearchViewModel(serverCfg(-5), recordingTransport(sent)).debounceMs == 0 # clamped, never a negative delay
 
 suite "server search -- request/response wire (Tier 1, dual-target)":
   test "buildSearchRequestUrl percent-encodes the query and round-trips through the parser":

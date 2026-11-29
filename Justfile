@@ -68,6 +68,7 @@ docs-test-c:
     nim c -r tests/docs/test_cli.nim
     nim c -r tests/docs/test_nginx_target.nim
     nim c -r tests/docs/test_server_search.nim
+    nim c -r tests/docs/test_server_search_vm.nim
     nim c -r tests/docs/test_csp_analytics.nim
     nim c -r tests/docs/test_script_policy.nim
     nim c -r --out:build/tests/test_static_route_compat --nimcache:build/nimcache/test_static_route_compat tests/docs/test_static_route_compat.nim
@@ -138,6 +139,7 @@ docs-test-js: tailwind-bootstrap
     nim js -r tests/docs/test_i18n.nim
     nim js -r tests/docs/test_plugin_hooks.nim
     nim js -r tests/docs/test_server_search.nim
+    nim js -r tests/docs/test_server_search_vm.nim
     nim js -r tests/docs/test_csp_analytics.nim
     nim js -r tests/docs/test_markdown_emphasis_and_wrapped_lists.nim
     nim js -r tests/docs/test_docs_client_static_mount.nim
