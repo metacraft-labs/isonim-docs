@@ -77,6 +77,7 @@ docs-test-c:
     nim c -r tests/docs/test_markdown_emphasis_and_wrapped_lists.nim
     nim c -r tests/docs/test_llms_txt_generation.nim
     nim c -r tests/tokens/test_token_css_emitter.nim
+    nim c -r tests/docs/test_no_legacy_apis.nim
     nim c -r tests/test_markdown_ast_compat.nim
 
 # isonim's `ui` DSL unconditionally imports `isonim/dsl/tailwind`, which
