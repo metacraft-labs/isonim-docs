@@ -14,7 +14,11 @@
 ##  - in SERVER mode (a site whose search config points at an endpoint), a
 ##    burst of keystrokes sends one request, only the answer to the query
 ##    typed last is shown (an earlier query's answer that arrives late is
-##    dropped), and closing the overlay drops the request in flight.
+##    dropped), and closing the overlay drops the request in flight -- on
+##    a content (Markdown) page as on the plain site frame's not-found
+##    page, because the search mode is a site-wide setting; with the
+##    setting off, a content page ranks the client index and sends nothing
+##    to the endpoint.
 ##
 ## `nim js -r` runs under Node.js, which has no DOM. This shim is the
 ## `document`-only shim `test_search_browser_mount.nim`/
@@ -252,6 +256,7 @@ when not defined(js):
     }
     return new SyncThenable({ text: function(){ return INDEX_JSON; } });
   };
+  globalThis.__docsClearSearchRequests = function() { searchRequests = []; };
   globalThis.__docsSearchRequests = function() {
     return searchRequests.map(function(r) { return r.url; });
   };
@@ -425,6 +430,7 @@ proc fireTimers() {.importcpp: "__docsFireTimers()".}
 proc deliverSearch(url, body: cstring): bool {.importcpp: "__docsDeliverSearch(#, #)".}
 proc searchRequestCount(): int {.importcpp: "__docsSearchRequests().length".}
 proc searchRequestAt(i: int): cstring {.importcpp: "__docsSearchRequests()[#]".}
+proc clearSearchRequests() {.importcpp: "__docsClearSearchRequests()".}
 
 proc searchRequests(): seq[string] =
   for i in 0 ..< searchRequestCount(): result.add $searchRequestAt(i)
@@ -450,15 +456,16 @@ proc typeQuery(input: Element; text: string) =
   setValue(input, cstring(text))
   dispatchInputEvent(input)
 
-proc serverModeScenario(failures: ref seq[string]) {.async.} =
+proc serverModeScenario(failures: ref seq[string]; rootId: cstring; path: string) {.async.} =
+  ## Mounts `path` under a fresh root with server mode on and drives its
+  ## overlay. Each scenario starts with no recorded requests.
   template expect(ok: bool; what: string) =
-    if not ok: failures[].add what
-  let rootEl = document.getElementById("isonim-docs-server-search-root")
+    if not ok: failures[].add path & ": " & what
+  clearSearchRequests()
+  let rootEl = document.getElementById(rootId)
   var cfg = docsConfig()
   cfg.search = ServerSearchConfig(mode: smServerApi, endpoint: "/api/search", debounceMs: 200)
-  # A route the plain site frame renders (here the not-found page), whose
-  # overlay carries the server-mode toggle.
-  discard hydrateRouteApp(rootEl, "/no-such-page", cfg = cfg)
+  discard hydrateRouteApp(rootEl, path, cfg = cfg)
   let overlays = findAllByClass(Node(rootEl), searchOverlayClass)
   expect overlays.len == 1, "one overlay: " & $overlays.len
   if overlays.len != 1: return
@@ -503,6 +510,34 @@ proc serverModeScenario(failures: ref seq[string]) {.async.} =
   expect resultHrefs(results).len == 0,
     "a late answer after closing shows nothing: " & $resultHrefs(results)
 
+proc clientModeContentPageScenario(failures: ref seq[string]) {.async.} =
+  ## With the setting off (the default config), a content page's overlay
+  ## is client mode: it ranks the lazily-fetched index and sends nothing to
+  ## the search endpoint.
+  template expect(ok: bool; what: string) =
+    if not ok: failures[].add "/guide/beta (client): " & what
+  clearSearchRequests()
+  let rootEl = document.getElementById("isonim-docs-client-search-content-root")
+  discard hydrateRouteApp(rootEl, "/guide/beta")
+  let overlays = findAllByClass(Node(rootEl), searchOverlayClass)
+  expect overlays.len == 1, "one overlay: " & $overlays.len
+  if overlays.len != 1: return
+  let overlayEl = overlays[0]
+  expect attrOf(Node(overlayEl), searchModeAttr) == "client", "client mode rendered"
+  expect not hasAttr(Node(overlayEl), cstring(searchEndpointAttr)), "no endpoint attribute"
+  let input = Element(Node(overlayEl).firstChild.firstChild)
+  let results = Node(overlayEl).firstChild.firstChild.nextSibling
+  # The shortcut is document-wide, so it opens every overlay mounted so
+  # far; only this root's overlay is asserted on.
+  dispatchDocKeydown("k", true)
+  expect attrOf(Node(overlayEl), searchOpenAttr) == "true", "opened"
+  input.typeQuery("signals")
+  fireTimers()
+  await settle()
+  expect resultHrefs(results) == @["/guide/alpha", "/guide/beta"],
+    "ranked from the client index: " & $resultHrefs(results)
+  expect searchRequests().len == 0, "no server request: " & $searchRequests()
+
 proc getExitCode(): int {.importjs: "(process.exitCode || 0)".}
 proc setExitCode(code: int) {.importjs: "process.exitCode = #".}
 
@@ -510,12 +545,16 @@ proc main() {.async.} =
   let previousExit = getExitCode()
   setExitCode(1)
   var failures = new(seq[string])
-  await serverModeScenario(failures)
+  # A route the plain site frame renders (the not-found page), then a
+  # content route the Markdown page frame renders: both carry the toggle.
+  await serverModeScenario(failures, "isonim-docs-server-search-root", "/no-such-page")
+  await serverModeScenario(failures, "isonim-docs-server-search-content-root", "/guide/alpha")
+  await clientModeContentPageScenario(failures)
   if failures[].len == 0:
-    echo "  [OK] server mode: one request per burst, only the latest answer shown, none after closing"
+    echo "  [OK] server mode on the not-found and a content page: one request per burst, only the latest answer shown, none after closing; client mode on a content page sends none"
     setExitCode(previousExit)
   else:
-    echo "  [FAILED] server mode: one request per burst, only the latest answer shown, none after closing"
+    echo "  [FAILED] server mode on the not-found and a content page, client mode on a content page"
     for f in failures[]: echo "    Check failed: ", f
 
 discard main()

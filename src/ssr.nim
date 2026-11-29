@@ -195,7 +195,8 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
     let vm = SiteShellViewModel(head: head, pageKind: entry.pageKind,
                                  pageTitle: entry.meta.title, navigation: nav,
                                  siteLogo: cfg.siteLogo, logoHref: cfg.logoHref,
-                                 footerHtml: cfg.footerHtml, chrome: chromeOf(cfg))
+                                 footerHtml: cfg.footerHtml, chrome: chromeOf(cfg),
+                                 serverSearch: cfg.search)
     htmlOpen & headRegion & "<body>" & bodyChrome &
       renderErrorFallbackHtml(vm) & "</body></html>"
 
@@ -238,6 +239,7 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
           renderMarkdownPageHtml(pageTitle, doc.blocks, navigation,
+            serverSearch = cfg.search,
             siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml,
             chrome = chromeOf(cfg), minimal = minimal) & "</body></html>"
     elif entry.pageKind == pkApiReference:
@@ -258,6 +260,7 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
           renderApiReferencePageHtml(pageTitle, apiVm, navigation,
+            serverSearch = cfg.search,
             siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg)) & "</body></html>"
     elif entry.pageKind == pkSymbolReference:
       ## M8 deliverable 1: the route's `contentPath` binds to a
@@ -277,6 +280,7 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
           renderSymbolReferencePageHtml(pageTitle, symVm, navigation,
+            serverSearch = cfg.search,
             siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg)) & "</body></html>"
     elif entry.pageKind == pkTutorial:
       ## M10 deliverable 1: the route's `contentPath` binds to a
@@ -305,6 +309,7 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
           renderTutorialPageHtml(pageTitle, tut, doc.blocks, navigation,
+            serverSearch = cfg.search,
             siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg)) & "</body></html>"
     else:
       let navigation = siteNavigation()

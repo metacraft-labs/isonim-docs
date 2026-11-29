@@ -30,7 +30,11 @@ proc renderTutorialPage*[R, E](r: R; pageTitle: string; tut: TutorialViewModel;
                                blocks: seq[Block] = @[];
                                navigation: NavigationViewModel = NavigationViewModel();
                                search: SearchViewModel = SearchViewModel();
-                               theme: ThemeViewModel = ThemeViewModel()): E =
+                               theme: ThemeViewModel = ThemeViewModel();
+                               serverSearch: ServerSearchConfig = defaultServerSearchConfig()): E =
+  ## `serverSearch` is the site's search setting (`DocsConfig.search`):
+  ## the overlay carries its mode, and in server mode its endpoint and
+  ## debounce, as on every other page frame (`shell.renderSiteFrame`).
   let frame = r.createElement("div")
   r.setAttribute(frame, "class", frameClass)
   r.appendChild(frame, renderSkipLink[R, E](r))
@@ -69,7 +73,8 @@ proc renderTutorialPage*[R, E](r: R; pageTitle: string; tut: TutorialViewModel;
   r.setAttribute(footerEl, "class", footerClass)
   r.appendChild(frame, footerEl)
 
-  r.appendChild(frame, renderSearchOverlay[R, E](r, SearchViewModel()))
+  r.appendChild(frame, renderSearchOverlay[R, E](r, SearchViewModel(),
+    search = serverSearch))
   frame
 
 proc renderTutorialPageHtml*(pageTitle: string; tut: TutorialViewModel;
@@ -77,8 +82,12 @@ proc renderTutorialPageHtml*(pageTitle: string; tut: TutorialViewModel;
                              navigation: NavigationViewModel = NavigationViewModel();
                              search: SearchViewModel = SearchViewModel();
                              theme: ThemeViewModel = ThemeViewModel();
+                             serverSearch: ServerSearchConfig = defaultServerSearchConfig();
                              siteLogo = ""; logoHref = ""; footerHtml = "";
                              chrome = DocsChrome()): string =
+  ## `serverSearch` is the site's search setting (`DocsConfig.search`):
+  ## the overlay carries its mode, and in server mode its endpoint and
+  ## debounce, as on every other page frame (`shell.renderSiteFrame`).
   ## M3 optional chrome hooks (see `shell.renderDocsHeaderHtml`/
   ## `renderDocsFooterHtml`) -- empty by default, byte-for-byte pre-M3.
   ## `chrome` is the metacraft-theme-parity M1 bundle -- a default
@@ -96,5 +105,5 @@ proc renderTutorialPageHtml*(pageTitle: string; tut: TutorialViewModel;
     renderAdjacentHtml(navigation.previous, navigation.next) &
     renderNeedHelpHtml(chrome) &
     renderDocsFooterHtml(footerHtml) &
-    renderSearchOverlayHtml(SearchViewModel()) &
+    renderSearchOverlayHtml(SearchViewModel(), search = serverSearch) &
   "</div>"

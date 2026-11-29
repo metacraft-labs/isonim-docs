@@ -898,7 +898,7 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     ## lock-step with `ssr.renderRoute` so JS mount and SSR agree per page.
     let minimal = contentEntry.front.layout == "minimal"
     result = renderMarkdownPage[R, Node](r, title, doc.blocks, navigation,
-      siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, minimal = minimal)
+      serverSearch = cfg.search, siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, minimal = minimal)
   elif entry.pageKind == pkSymbolReference:
     ## M8 deliverable 1: the JS mount counterpart to `ssr.renderRoute`'s
     ## `pkSymbolReference` branch, kept in lock-step -- ingest the
@@ -910,7 +910,8 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     let title = if entry.meta.title.len > 0: entry.meta.title else: symVm.title
     let navPages = buildNavPages(manifest, loadEmbeddedContentEntry)
     let navigation = buildNavigationViewModel(navPages, entry.canonicalPath)
-    result = renderSymbolReferencePage[R, Node](r, title, symVm, navigation)
+    result = renderSymbolReferencePage[R, Node](r, title, symVm, navigation,
+      serverSearch = cfg.search)
   elif entry.pageKind == pkApiReference:
     ## M7 deliverable 2: the JS mount counterpart to `ssr.renderRoute`'s
     ## `pkApiReference` branch, kept in lock-step -- ingest the
@@ -922,7 +923,8 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     let title = if apiVm.title.len > 0: apiVm.title else: entry.meta.title
     let navPages = buildNavPages(manifest, loadEmbeddedContentEntry)
     let navigation = buildNavigationViewModel(navPages, entry.canonicalPath)
-    result = renderApiReferencePage[R, Node](r, title, apiVm, navigation)
+    result = renderApiReferencePage[R, Node](r, title, apiVm, navigation,
+      serverSearch = cfg.search)
   else:
     ## M6 deliverable 2: the 404 (and redirect) page RETAINS the site
     ## navigation, so build it from the whole content graph for every page
