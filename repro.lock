@@ -7,7 +7,7 @@ inputs_digest = "fnv1a64:cbf29ce484222325"
 variants = []
 packages = []
 deps = [
-  { name = "isonim-docs", self = "true", coord_kind = "vcs", url = "git@github.com:metacraft-labs/isonim-docs.git", revision = "c75ee1168d7f45cf27a3bafadfdc1328c973654c", integrity = "git-sha1:c75ee1168d7f45cf27a3bafadfdc1328c973654c", version = "", visibility = "public", participation = "", depends = "codetracer-design-system,isonim,nim-everywhere,nim-faststreams,nim-stew", tags = "" },
+  { name = "isonim-docs", self = "true", coord_kind = "vcs", url = "https://github.com/metacraft-labs/isonim-docs", revision = "b504c7e92fd12bdd72ef4bf9f9ef2c084f2a27ca", integrity = "git-sha1:b504c7e92fd12bdd72ef4bf9f9ef2c084f2a27ca", version = "", visibility = "public", participation = "", depends = "isonim,nim-everywhere,nim-faststreams,nim-stew,codetracer-design-system", tags = "" },
   # The entry above is this repository itself; its revision changes on every landing,
   # so it is kept apart from the pins below and a merge that moves one of them never touches it.
   { name = "codetracer-design-system", coord_kind = "vcs", url = "https://github.com/metacraft-labs/codetracer-design-system", revision = "1011803cf62e62e0ae4bade546f401f98f3d9664", integrity = "git-sha1:1011803cf62e62e0ae4bade546f401f98f3d9664", version = "", visibility = "public", participation = "", depends = "", tags = "" },
