@@ -13,6 +13,7 @@ import ./config
 import ./routes
 import ./content
 import ./base_path
+import isonim/static/urls
 
 proc humanizeSection(sec: string): string =
   if sec.len == 0: return "Overview"
@@ -30,6 +31,29 @@ proc canonicalPageUrl*(baseUrl, routePath: string): string =
     root & "/"
   else:
     root & routePath
+
+proc agentIndexUrl*(cfg: DocsConfig; indexPath: string): string =
+  ## The URL an agent index (`indexPath` is "/llms.txt" or "/llms-full.txt")
+  ## is cited by in generated text. A site that owns its deployment root
+  ## serves the indexes at its own root, under `baseUrl`. A site mounted under
+  ## a host (`cfg.mountedUnderHost`) hands them to the host, which serves them
+  ## at the root of its origin, so they are cited at `baseUrl`'s origin (or
+  ## root-relative when `baseUrl` is empty or not an http(s) URL).
+  if cfg.mountedUnderHost:
+    joinSiteUrl(webOrigin(cfg.baseUrl), indexPath)
+  else:
+    canonicalPageUrl(cfg.baseUrl, indexPath)
+
+proc agentIndexHeadHref*(cfg: DocsConfig; indexPath: string): string =
+  ## The `href` a page's `<head>` links an agent index by. Root-relative
+  ## (`indexPath` itself) except for a mounted site with a base path: the
+  ## build prefixes every root-relative page link with the base path
+  ## (`base_path.applyBasePathHtml`), which would point it at the mount
+  ## instead of the host's root, so that link is written absolute.
+  if cfg.mountedUnderHost and normalizeBasePath(cfg.basePath).len > 0:
+    agentIndexUrl(cfg, indexPath)
+  else:
+    indexPath
 
 proc markdownMirrorRelPaths*(routePath: string): seq[string] =
   ## Relative output paths for a route's raw Markdown mirrors (`llmstxt.org` v2):
@@ -121,7 +145,7 @@ proc renderLlmsTxt*(cfg: DocsConfig; manifest: RouteManifest): string =
     bySection[sec].add entry
 
   for sec in orderedSections(sectionNames, cfg.sectionOrder):
-    lines.add "## " & humanizeSection(sec)
+    lines.add "## " & cfg.sectionLabels.getOrDefault(sec, humanizeSection(sec))
     lines.add ""
     for entry in bySection[sec]:
       let title = if entry.meta.title.len > 0: entry.meta.title else: entry.canonicalPath
@@ -136,7 +160,7 @@ proc renderLlmsTxt*(cfg: DocsConfig; manifest: RouteManifest): string =
         lines.add "- [" & title & "](" & url & ")"
     lines.add ""
 
-  let fullUrl = canonicalPageUrl(cfg.baseUrl, "/llms-full.txt")
+  let fullUrl = agentIndexUrl(cfg, "/llms-full.txt")
   lines.add "## Optional"
   lines.add ""
   lines.add "- [Complete Documentation Corpus (llms-full.txt)](" & fullUrl & "): Single-file full-text Markdown reference of every page on this site."
@@ -172,18 +196,22 @@ proc renderLlmsFullTxt*(cfg: DocsConfig; contentDir: string; manifest: RouteMani
 
   lines.join("\n")
 
-proc renderLlmsHeaders*(basePath: string): string =
+proc renderLlmsHeaders*(basePath: string; indexesAtHostRoot = false): string =
   ## Renders static-host `_headers` advertising standard `rel="describedby"`
   ## (`llmstxt.org` v2 / RFC 8288) alongside `rel="llms-txt"` and UTF-8 plain
-  ## text / Markdown content types.
+  ## text / Markdown content types. The `.md` page mirrors are under
+  ## `basePath`. So are the two indexes, unless `indexesAtHostRoot` (a site
+  ## mounted under a host, `DocsConfig.mountedUnderHost`): the host serves
+  ## them at its root, so their rules name `/llms.txt` and `/llms-full.txt`.
   let base = normalizeBasePath(basePath)
+  let indexBase = if indexesAtHostRoot: "" else: base
   "/*\n" &
-  "  Link: <" & base & "/llms.txt>; rel=\"describedby\"; type=\"text/plain\", <" &
-    base & "/llms.txt>; rel=\"llms-txt\", <" &
-    base & "/llms-full.txt>; rel=\"llms-full-txt\"\n\n" &
-  base & "/llms.txt\n" &
+  "  Link: <" & indexBase & "/llms.txt>; rel=\"describedby\"; type=\"text/plain\", <" &
+    indexBase & "/llms.txt>; rel=\"llms-txt\", <" &
+    indexBase & "/llms-full.txt>; rel=\"llms-full-txt\"\n\n" &
+  indexBase & "/llms.txt\n" &
   "  Content-Type: text/plain; charset=utf-8\n\n" &
-  base & "/llms-full.txt\n" &
+  indexBase & "/llms-full.txt\n" &
   "  Content-Type: text/plain; charset=utf-8\n\n" &
   base & "/*.md\n" &
   "  Content-Type: text/markdown; charset=utf-8\n"

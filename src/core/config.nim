@@ -4,6 +4,7 @@
 ## architecture rules in AGENTS.md, works identically under `nim c` and
 ## `nim js`.
 
+import std/tables
 import isonim/static/csp
 import isonim/static/scripts
 import isonim/static/urls
@@ -129,6 +130,18 @@ type
                      ## unchanged. Lets a site match a hand-authored nav order
                      ## (e.g. the WebFlow docs organization) without renaming
                      ## dirs or leaking order into URLs.
+    sectionLabels*: Table[string, string]
+                     ## OPTIONAL display labels for sections, keyed by section
+                     ## key: the content directory's path from the content
+                     ## root, segments joined with '/' ("api",
+                     ## "guide/advanced"). A section listed here is shown under
+                     ## its label in the sidebar heading, the breadcrumb section
+                     ## crumb and the `llms.txt` section heading -- e.g.
+                     ## `{"api": "API Reference"}.toTable` for a name
+                     ## `navigation_vm.humanizeKey` cannot produce ("Api"). An
+                     ## unlisted section keeps its humanized key, so the empty
+                     ## default leaves every site unchanged. URLs never change:
+                     ## the directory name still forms the route.
     headerLinks*: seq[tuple[label, href: string]]
                      ## metacraft-theme-parity M1 (Gap B): OPTIONAL nav buttons
                      ## rendered at the RIGHT of `.docs-header` (WebFlow
@@ -215,6 +228,20 @@ type
                      ## `/llms-full.txt` (unless consumer-supplied in `publicDir`),
                      ## `_headers` advertising `rel="llms-txt"`, a pointer in
                      ## `robots.txt`, and live plain-text routes in `DevServer`.
+    mountedUnderHost*: bool
+                     ## OPTIONAL: the site is served under a path of a larger
+                     ## host site (e.g. `https://example.com/docs/`), and the
+                     ## host owns the deployment root. `false` (the framework
+                     ## default) keeps the output byte-identical. `true` makes
+                     ## `buildSite` write none of the root-only files
+                     ## (`sitemap.xml`, `robots.txt`, and with `emitLlmsTxt`
+                     ## also `llms.txt`, `llms-full.txt` and `_headers`) into
+                     ## its output directory; it returns their content through
+                     ## its `rootFiles` parameter for the host to write at the
+                     ## root. The agent indexes are then referenced at the root
+                     ## of `baseUrl`'s origin (`/llms.txt`), where the host
+                     ## serves them, not under `basePath`. Set `basePath` to the
+                     ## mount path and `baseUrl` to the mount's absolute URL.
 
 const
   defaultSearchEndpoint* = "/api/search"

@@ -332,12 +332,13 @@ when not defined(js):
 })();
 """.}
 
-import std/[unittest, strutils]
+import std/[unittest, strutils, tables]
 import isonim/web/dom_api
 import isonim/web/client
 import ../../src/components/search_view
 import ../../src/core/routes
 import ../../src/main_web
+import ../../src/core/config
 
 proc tagOf(n: Node): string =
   var t: cstring
@@ -467,3 +468,30 @@ suite "docs JS live search (Tier 3, JS-target)":
     let content = wrapper.firstChild
     check tagOf(content) == "ul"
     check childCount(content) == 0
+
+  test "live result badges use the mounted config's section labels, falling back to the humanized key":
+    var cfg = docsConfig()
+    cfg.sectionLabels = {"guide": "Guides & Tutorials"}.toTable
+    let rootEl = document.getElementById("isonim-docs-search-root-labels")
+    discard render(proc(): Node = createRouteApp("/", cfg = cfg), rootEl)
+    let inputEl = searchInputOf(rootEl)
+    let wrapper = searchResultsWrapperOf(rootEl)
+
+    setValue(inputEl, "fixture")
+    dispatchInputEvent(inputEl)
+
+    let list = wrapper.firstChild
+    check childCount(list) == 3
+    # Result 0 is "/" (no section, so no badge); 1 and 2 are under guide/.
+    let badge = liAt(list, 1).firstChild.nextSibling
+    check classOf(badge) == searchResultSectionClass
+    check $badge.textContent == "Guides & Tutorials"
+
+  test "without labels the live result badge is the humanized key":
+    let rootEl = document.getElementById("isonim-docs-search-root-nolabels")
+    discard render(proc(): Node = createRouteApp("/"), rootEl)
+    let inputEl = searchInputOf(rootEl)
+    let wrapper = searchResultsWrapperOf(rootEl)
+    setValue(inputEl, "fixture")
+    dispatchInputEvent(inputEl)
+    check $liAt(wrapper.firstChild, 1).firstChild.nextSibling.textContent == "Guide"

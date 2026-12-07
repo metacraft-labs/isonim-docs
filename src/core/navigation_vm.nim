@@ -19,7 +19,7 @@
 ## `loadPage`), so this whole module is Tier-1-testable on both `nim c`
 ## and `nim js`.
 
-import std/[algorithm, strutils]
+import std/[algorithm, strutils, tables]
 import ./content
 import ./routes
 import isonim/content/markdown
@@ -103,6 +103,15 @@ proc humanizeKey*(key: string): string =
         words.add word[0].toUpperAscii & word[1 .. ^1]
   words.join(" ")
 
+proc sectionLabel*(key: string; sectionLabels: Table[string, string];
+                   fallback: string): string =
+  ## The display label of the section whose full key is `key`: the site's
+  ## own label from `DocsConfig.sectionLabels` when it names `key` exactly,
+  ## otherwise `fallback` -- the humanized name the caller showed before
+  ## labels existed (the last segment in the sidebar, the full key in a
+  ## breadcrumb). An empty map therefore changes nothing.
+  sectionLabels.getOrDefault(key, fallback)
+
 proc sectionRank(section: string; sectionOrder: seq[string]): int =
   ## A section's rank for ordering: the index of its TOP-LEVEL segment in the
   ## consumer-supplied `sectionOrder`. Sections not listed (and every section
@@ -143,12 +152,14 @@ proc isExternalNavLink*(routePath: string): bool =
   ## external" flag needed anywhere in the pipeline.
   not (routePath.len > 0 and routePath[0] == '/' and (routePath.len == 1 or routePath[1] != '/'))
 
-proc insertNavItem(parent: var NavSection; segments: seq[string]; parentKey: string; item: NavItem) =
+proc insertNavItem(parent: var NavSection; segments: seq[string]; parentKey: string; item: NavItem;
+                   sectionLabels: Table[string, string]) =
   ## Recursively walks/creates the section path `segments` (the page's
   ## own `section` string split on '/') under `parent`, finally adding
   ## `item` to the leaf node's own `items` -- the one place the flat
   ## `section` string a page carries turns into its place in the
-  ## infinite-depth tree.
+  ## infinite-depth tree. A new node's title is its label from
+  ## `sectionLabels` (by its full key), else its humanized last segment.
   if segments.len == 0:
     parent.items.add item
     return
@@ -160,9 +171,11 @@ proc insertNavItem(parent: var NavSection; segments: seq[string]; parentKey: str
       idx = i
       break
   if idx < 0:
-    parent.children.add NavSection(key: childKey, title: humanizeKey(segment))
+    parent.children.add NavSection(key: childKey,
+      title: sectionLabel(childKey, sectionLabels, humanizeKey(segment)))
     idx = parent.children.len - 1
-  insertNavItem(parent.children[idx], segments[1 ..< segments.len], childKey, item)
+  insertNavItem(parent.children[idx], segments[1 ..< segments.len], childKey, item,
+                sectionLabels)
 
 proc computeNavExpansion(node: var NavSection; activeRoutePath: string): bool =
   ## Post-order: a node auto-expands iff it (or any descendant) holds
@@ -190,7 +203,8 @@ proc forceExpandAll(node: var NavSection) =
 
 proc buildSidebar*(pages: seq[NavPage]; activeRoutePath: string;
                    sectionOrder: seq[string] = @[];
-                   expandAll = false): SidebarViewModel =
+                   expandAll = false;
+                   sectionLabels = initTable[string, string]()): SidebarViewModel =
   ## Builds the infinite-depth sidebar tree (M5 corrective deliverable
   ## 1): every page's full `section` path (however deeply nested --
   ## "guide", "guide/advanced", "guide/advanced/tips", ...) becomes its
@@ -200,13 +214,15 @@ proc buildSidebar*(pages: seq[NavPage]; activeRoutePath: string;
   ## before, so single-level content (no nested dirs at all) renders
   ## byte-for-byte the same shape it always has -- infinite depth is
   ## additive, not a breaking reshape of the shallow case.
+  ## `sectionLabels` (from `DocsConfig.sectionLabels`) names sections whose
+  ## humanized key is not the wanted label; empty = humanized, unchanged.
   let sorted = sortNavPages(pages, sectionOrder)
   var root = NavSection(key: "", title: "", isExpanded: true)
   for page in sorted:
     let item = NavItem(routePath: page.routePath, title: page.title,
                         isActive: page.routePath == activeRoutePath)
     let segments = if page.section.len == 0: @[] else: page.section.split('/')
-    insertNavItem(root, segments, "", item)
+    insertNavItem(root, segments, "", item, sectionLabels)
   for i in 0 ..< root.children.len:
     discard computeNavExpansion(root.children[i], activeRoutePath)
   if expandAll:
@@ -246,11 +262,14 @@ proc toggleNavSection*(sidebar: SidebarViewModel; key: string): SidebarViewModel
     result.sections[i] = toggleNavSection(result.sections[i], key)
 
 proc buildBreadcrumbs*(pages: seq[NavPage]; activeRoutePath: string;
-                        siteTitle: string = "Home"): seq[Breadcrumb] =
+                        siteTitle: string = "Home";
+                        sectionLabels = initTable[string, string]()): seq[Breadcrumb] =
   ## Home, then (for a sectioned page) a section crumb pointing at that
   ## section's own index route, then the active page itself. The site
   ## root and an unresolvable active route (e.g. mid-404) both collapse
-  ## to a single, non-forked Home crumb.
+  ## to a single, non-forked Home crumb. The section crumb is the
+  ## section's label from `sectionLabels` (by its full key), else its
+  ## humanized full key.
   result.add Breadcrumb(title: siteTitle, routePath: "/", isCurrent: activeRoutePath == "/")
   if activeRoutePath == "/":
     return
@@ -264,7 +283,8 @@ proc buildBreadcrumbs*(pages: seq[NavPage]; activeRoutePath: string;
   if not found:
     return
   if active.section.len > 0:
-    result.add Breadcrumb(title: humanizeKey(active.section),
+    result.add Breadcrumb(title: sectionLabel(active.section, sectionLabels,
+                                              humanizeKey(active.section)),
                            routePath: deriveRoutePath(active.section, "index"), isCurrent: false)
   result.add Breadcrumb(title: active.title, routePath: active.routePath, isCurrent: true)
 
@@ -294,16 +314,22 @@ proc buildAdjacentPages*(pages: seq[NavPage]; activeRoutePath: string;
 proc buildNavigationViewModel*(pages: seq[NavPage]; activeRoutePath: string;
                                 toc: seq[HeadingNode] = @[];
                                 sectionOrder: seq[string] = @[];
-                                expandAll = false): NavigationViewModel =
+                                expandAll = false;
+                                sectionLabels = initTable[string, string]()): NavigationViewModel =
   ## The one entry point later renderers (`components/navigation_view.nim`)
   ## and shell wiring (`ssr.nim`'s `renderRoute`, `main_web.nim`'s
   ## `createRouteApp`) use: every sub-ViewModel above, built off the same
   ## page list and active route so they never disagree with each other.
   ## `sectionOrder` (from `DocsConfig.sectionOrder`) orders the top-level
-  ## sections; empty = alphabetical, unchanged.
+  ## sections; empty = alphabetical, unchanged. `sectionLabels` (from
+  ## `DocsConfig.sectionLabels`) relabels sections in the sidebar and the
+  ## breadcrumbs; previous/next name pages, not sections, so it does not
+  ## reach them. Empty = humanized keys, unchanged.
   let (previous, next) = buildAdjacentPages(pages, activeRoutePath, sectionOrder)
-  NavigationViewModel(sidebar: buildSidebar(pages, activeRoutePath, sectionOrder, expandAll),
-                       breadcrumbs: buildBreadcrumbs(pages, activeRoutePath),
+  NavigationViewModel(sidebar: buildSidebar(pages, activeRoutePath, sectionOrder, expandAll,
+                                            sectionLabels),
+                       breadcrumbs: buildBreadcrumbs(pages, activeRoutePath,
+                                                     sectionLabels = sectionLabels),
                        previous: previous, next: next, toc: toc)
 
 proc navPage*(entry: RouteEntry; content: ContentEntry): NavPage =

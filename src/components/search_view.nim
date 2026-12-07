@@ -19,10 +19,11 @@
 ## `renderSearchResultsContent` call) without tearing down and
 ## recreating the `<input>` itself -- which would drop browser focus.
 
+import std/tables
 import isonim/ssr/escape
 import ../core/search_vm
 import ../core/config
-import ../core/navigation_vm  # humanizeKey: raw section keys -> display labels
+import ../core/navigation_vm  # humanizeKey / sectionLabel: section keys -> display labels
 
 const
   searchRegionClass* = "docs-search"
@@ -86,7 +87,15 @@ const searchRuntimeClasses* = [
 
 # --- MockRenderer / browser tree mode -----------------------------------
 
-proc renderSearchResultsContent*[R, E](r: R; vm: SearchViewModel): E =
+proc searchBadgeLabel*(section: string; sectionLabels: Table[string, string]): string =
+  ## The text of a search result's section badge: the site's label for the
+  ## section key (`DocsConfig.sectionLabels`), else its humanized key -- the
+  ## same rule the sidebar follows (`navigation_vm.sectionLabel`). The search
+  ## index carries keys only, so every renderer maps them here, as it draws.
+  sectionLabel(section, sectionLabels, humanizeKey(section))
+
+proc renderSearchResultsContent*[R, E](r: R; vm: SearchViewModel;
+                                      sectionLabels = initTable[string, string]()): E =
   ## The ranked result list. When the query has text but matched
   ## nothing, the "no results" message renders as a distinct `<li>`
   ## INSIDE the same styled `.docs-search-results` container (so it
@@ -122,12 +131,13 @@ proc renderSearchResultsContent*[R, E](r: R; vm: SearchViewModel): E =
     if res.section.len > 0:
       let sectionEl = r.createElement("span")
       r.setAttribute(sectionEl, "class", searchResultSectionClass)
-      r.appendChild(sectionEl, r.createTextNode(humanizeKey(res.section)))
+      r.appendChild(sectionEl, r.createTextNode(searchBadgeLabel(res.section, sectionLabels)))
       r.appendChild(li, sectionEl)
     r.appendChild(list, li)
   list
 
-proc renderSearchBox*[R, E](r: R; vm: SearchViewModel): E =
+proc renderSearchBox*[R, E](r: R; vm: SearchViewModel;
+                           sectionLabels = initTable[string, string]()): E =
   ## The full search landmark: a text input seeded with the current
   ## query, plus its results wrapper (stable `searchResultsWrapperId`,
   ## the seam a live mount clears and refills in place).
@@ -146,14 +156,15 @@ proc renderSearchBox*[R, E](r: R; vm: SearchViewModel): E =
 
   let resultsWrapper = r.createElement("div")
   r.setAttribute(resultsWrapper, "id", searchResultsWrapperId)
-  r.appendChild(resultsWrapper, renderSearchResultsContent[R, E](r, vm))
+  r.appendChild(resultsWrapper, renderSearchResultsContent[R, E](r, vm, sectionLabels))
   r.appendChild(container, resultsWrapper)
 
   container
 
 # --- SSR string mode ------------------------------------------------------
 
-proc renderSearchResultsContentHtml*(vm: SearchViewModel): string =
+proc renderSearchResultsContentHtml*(vm: SearchViewModel;
+                                     sectionLabels = initTable[string, string]()): string =
   ## SSR string mode -- same shape as `renderSearchResultsContent`: the
   ## "no results" message is an `<li class="docs-search-empty">` INSIDE
   ## the `.docs-search-results` container, not a bare sibling `<div>`.
@@ -174,16 +185,17 @@ proc renderSearchResultsContentHtml*(vm: SearchViewModel): string =
       escapeAttr(res.routePath) & "\">" & escapeHtml(res.title) & "</a>"
     if res.section.len > 0:
       result.add "<span class=\"" & searchResultSectionClass & "\">" &
-        escapeHtml(humanizeKey(res.section)) & "</span>"
+        escapeHtml(searchBadgeLabel(res.section, sectionLabels)) & "</span>"
     result.add "</li>"
   result.add "</ul>"
 
-proc renderSearchBoxHtml*(vm: SearchViewModel): string =
+proc renderSearchBoxHtml*(vm: SearchViewModel;
+                          sectionLabels = initTable[string, string]()): string =
   "<div class=\"" & searchRegionClass & "\" role=\"search\">" &
     "<input type=\"text\" id=\"" & searchInputId & "\" class=\"" & searchInputClass &
       "\" placeholder=\"Search docs…\" aria-label=\"Search documentation\" value=\"" &
       escapeAttr(vm.query) & "\">" &
-    "<div id=\"" & searchResultsWrapperId & "\">" & renderSearchResultsContentHtml(vm) & "</div>" &
+    "<div id=\"" & searchResultsWrapperId & "\">" & renderSearchResultsContentHtml(vm, sectionLabels) & "</div>" &
   "</div>"
 
 # --- M5 deliverable 2: the keyboard-triggered search overlay ------------
@@ -202,7 +214,8 @@ proc renderSearchBoxHtml*(vm: SearchViewModel): string =
 ## emits an EMPTY result list (no query yet, nothing fetched); the live
 ## client re-renders it, with highlighting, once the user types.
 
-proc renderSearchOverlayResultsContent*[R, E](r: R; vm: SearchViewModel): E =
+proc renderSearchOverlayResultsContent*[R, E](r: R; vm: SearchViewModel;
+                                             sectionLabels = initTable[string, string]()): E =
   ## The overlay's ranked result list -- same shape/roles as
   ## `renderSearchResultsContent` but each result additionally carries a
   ## matched-term-highlighted snippet of its summary, built from
@@ -234,7 +247,7 @@ proc renderSearchOverlayResultsContent*[R, E](r: R; vm: SearchViewModel): E =
     if res.section.len > 0:
       let sectionEl = r.createElement("span")
       r.setAttribute(sectionEl, "class", searchResultSectionClass)
-      r.appendChild(sectionEl, r.createTextNode(humanizeKey(res.section)))
+      r.appendChild(sectionEl, r.createTextNode(searchBadgeLabel(res.section, sectionLabels)))
       r.appendChild(li, sectionEl)
     if res.summary.len > 0:
       let snippet = r.createElement("span")
@@ -251,7 +264,8 @@ proc renderSearchOverlayResultsContent*[R, E](r: R; vm: SearchViewModel): E =
     r.appendChild(list, li)
   list
 
-proc renderSearchOverlayResultsContentHtml*(vm: SearchViewModel): string =
+proc renderSearchOverlayResultsContentHtml*(vm: SearchViewModel;
+                                            sectionLabels = initTable[string, string]()): string =
   ## SSR string-mode rendering -- same shape as
   ## `renderSearchOverlayResultsContent` (matched terms wrapped in
   ## `<mark>...</mark>`, built from the same `highlightMatches`
@@ -274,7 +288,7 @@ proc renderSearchOverlayResultsContentHtml*(vm: SearchViewModel): string =
       escapeAttr(res.routePath) & "\">" & escapeHtml(res.title) & "</a>"
     if res.section.len > 0:
       result.add "<span class=\"" & searchResultSectionClass & "\">" &
-        escapeHtml(humanizeKey(res.section)) & "</span>"
+        escapeHtml(searchBadgeLabel(res.section, sectionLabels)) & "</span>"
     if res.summary.len > 0:
       result.add "<span class=\"" & searchResultSnippetClass & "\">"
       for seg in highlightMatches(res.summary, queryTokens):

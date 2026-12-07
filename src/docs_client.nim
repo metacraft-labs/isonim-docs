@@ -17,7 +17,7 @@
 when not defined(js):
   {.error: "docs_client.nim requires the JS backend: nim js".}
 
-import std/strutils
+import std/[strutils, tables]
 import isonim/web/dom_api
 import isonim/web/web_renderer
 import ./core/search_vm
@@ -289,7 +289,11 @@ proc wireGlobalSearchShortcut(inputEl: Element) {.importcpp: """
 
 proc clearInputValue(e: Element) {.importcpp: "(#.value = '')".}
 
-proc wireSearchById*(r: WebRenderer; index: SearchIndex) =
+proc wireSearchById*(r: WebRenderer; index: SearchIndex;
+                     sectionLabels = initTable[string, string]()) =
+  ## Wires the static page's search box (found by id) against `index`.
+  ## Each result's section badge is the site's label from `sectionLabels`
+  ## (the same map as `DocsConfig.sectionLabels`), else the humanized key.
   let inputEl = getElementById(document, cstring(searchInputId))
   if elemIsNil(inputEl): return
   let wrapperEl = getElementById(document, cstring(searchResultsWrapperId))
@@ -299,7 +303,7 @@ proc wireSearchById*(r: WebRenderer; index: SearchIndex) =
 
   proc rerenderResults() =
     r.clearChildren(wrapperEl)
-    r.appendChild(wrapperEl, renderSearchResultsContent[WebRenderer, Node](r, vm))
+    r.appendChild(wrapperEl, renderSearchResultsContent[WebRenderer, Node](r, vm, sectionLabels))
 
   proc onInput(ev: Event) =
     vm = setQuery(vm, index, $getInputValue(inputEl))
@@ -332,14 +336,17 @@ proc wireSearchById*(r: WebRenderer; index: SearchIndex) =
 
 # --- All-in-one entry point for static MPA docs sites ----------------------
 
-proc mountStaticDocsClient*(index: SearchIndex = SearchIndex()) =
+proc mountStaticDocsClient*(index: SearchIndex = SearchIndex();
+                            sectionLabels = initTable[string, string]()) =
   ## Wires search, theme toggle, sidebar collapse, mobile nav drawer,
-  ## `:::tabs`, and `Copy code` onto `document.body`.
+  ## `:::tabs`, and `Copy code` onto `document.body`. This client has no
+  ## `DocsConfig`, so a site with `DocsConfig.sectionLabels` passes the same
+  ## map here to label its search result badges as its sidebar is labelled.
   let r = WebRenderer()
   let bodyEl = documentBody(document)
   if elemIsNil(bodyEl): return
   let root = Node(bodyEl)
-  wireSearchById(r, index)
+  wireSearchById(r, index, sectionLabels)
   wireThemeToggleById(r)
   wireSidebarCollapse(r, root)
   wireNavDrawer(r, root)

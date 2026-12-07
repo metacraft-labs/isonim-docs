@@ -548,7 +548,8 @@ proc wireNavDrawer[R](r: R; frame: Node) =
   r.addEventListener(toggleEl, "click", onToggleClick)
   r.addEventListener(bodyEl, "keydown", onBodyKeydown)
 
-proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex) =
+proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex;
+                                sectionLabels: Table[string, string]) =
   ## Finds the search box's own `<input>`/results-wrapper inside `frame`
   ## by the exact same structural path `components/shell.renderSiteFrame`
   ## / `components/markdown_page.renderMarkdownPage` always build it at
@@ -581,7 +582,7 @@ proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex) =
 
   proc rerenderResults() =
     r.clearChildren(resultsWrapperEl)
-    r.appendChild(resultsWrapperEl, renderSearchResultsContent[R, Node](r, vm))
+    r.appendChild(resultsWrapperEl, renderSearchResultsContent[R, Node](r, vm, sectionLabels))
 
   proc onInput(ev: Event) =
     vm = setQuery(vm, index, $getInputValue(inputEl))
@@ -666,7 +667,7 @@ proc fetchTransport(url: string; onText: proc(text: string) {.closure.};
     proc(text: cstring) = onText($text),
     proc(message: cstring) = onError($message))
 
-proc wireSearchOverlay[R](r: R; frame: Node) =
+proc wireSearchOverlay[R](r: R; frame: Node; sectionLabels: Table[string, string]) =
   ## Finds the overlay (`searchOverlayClass`) inside `frame` by class --
   ## it's the frame's last child, off the front-anchored header/nav/main
   ## traversal path the inline `wireSearchInteractivity` uses -- then
@@ -707,7 +708,7 @@ proc wireSearchOverlay[R](r: R; frame: Node) =
 
   proc rerender() =
     r.clearChildren(resultsEl)
-    r.appendChild(resultsEl, renderSearchOverlayResultsContent[R, Node](r, vm))
+    r.appendChild(resultsEl, renderSearchOverlayResultsContent[R, Node](r, vm, sectionLabels))
 
   ## Server-API path: each keystroke is the server search ViewModel's
   ## query. It waits out the debounce, sends one request per settled query
@@ -893,7 +894,8 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     let doc = cachedMarkdownDoc(manifest, entry.meta.contentPath, contentEntry, resolveSymbol)
     let title = if contentEntry.page.title.len > 0: contentEntry.page.title else: entry.meta.title
     let navPages = buildNavPages(manifest, loadEmbeddedContentEntry)
-    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath, doc.headingTree)
+    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath, doc.headingTree,
+      sectionLabels = cfg.sectionLabels)
     ## `layout: minimal` opts into the auth-style minimal frame -- kept in
     ## lock-step with `ssr.renderRoute` so JS mount and SSR agree per page.
     let minimal = contentEntry.front.layout == "minimal"
@@ -909,7 +911,8 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     let symVm = buildSymbolReferenceViewModel(ingest, entry.meta.title)
     let title = if entry.meta.title.len > 0: entry.meta.title else: symVm.title
     let navPages = buildNavPages(manifest, loadEmbeddedContentEntry)
-    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath)
+    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
+      sectionLabels = cfg.sectionLabels)
     result = renderSymbolReferencePage[R, Node](r, title, symVm, navigation,
       serverSearch = cfg.search)
   elif entry.pageKind == pkApiReference:
@@ -922,7 +925,8 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     let apiVm = buildApiReferenceViewModel(ingest, entry.meta.title)
     let title = if apiVm.title.len > 0: apiVm.title else: entry.meta.title
     let navPages = buildNavPages(manifest, loadEmbeddedContentEntry)
-    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath)
+    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
+      sectionLabels = cfg.sectionLabels)
     result = renderApiReferencePage[R, Node](r, title, apiVm, navigation,
       serverSearch = cfg.search)
   else:
@@ -933,11 +937,15 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     ## highlights nothing.
     let navPages = buildNavPages(manifest, loadEmbeddedContentEntry)
     let activePath = if entry.status == rsOk: entry.canonicalPath else: ""
-    let navigation = buildNavigationViewModel(navPages, activePath)
+    let navigation = buildNavigationViewModel(navPages, activePath,
+      sectionLabels = cfg.sectionLabels)
     let vm = buildShellViewModel(entry, cfg, loadEmbeddedPage, navigation)
     result = renderSiteFrame[R, Node](r, vm)
-  wireSearchInteractivity(r, result, buildSearchIndex(manifest, loadEmbeddedContentEntry))
-  wireSearchOverlay(r, result)
+  ## Result badges follow the mounted config's section labels, as the
+  ## sidebar does (`search_view.searchBadgeLabel`).
+  wireSearchInteractivity(r, result, buildSearchIndex(manifest, loadEmbeddedContentEntry),
+                          cfg.sectionLabels)
+  wireSearchOverlay(r, result, cfg.sectionLabels)
   wireThemeToggle(r, result)
   wireTabsInteractivity(r, result)
   wireCodeCopyInteractivity(r, result)

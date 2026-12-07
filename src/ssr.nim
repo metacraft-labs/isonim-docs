@@ -174,7 +174,8 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
     let mdHref = "/" & markdownRelPath(entry.canonicalPath)
     let altLinks =
       "<link rel=\"alternate\" type=\"text/markdown\" href=\"" & mdHref & "\">" &
-      "<link rel=\"describedby\" type=\"text/plain\" href=\"/llms.txt\">"
+      "<link rel=\"describedby\" type=\"text/plain\" href=\"" &
+        agentIndexHeadHref(cfg, "/llms.txt") & "\">"
     headRegion = headRegion.replace("</head>", altLinks & "</head>")
 
   proc siteNavigation(): NavigationViewModel =
@@ -185,7 +186,8 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
     let navPages = buildNavPages(effManifest, loadEntry)
     let activePath = if entry.status == rsOk: entry.canonicalPath else: ""
     buildNavigationViewModel(navPages, activePath, sectionOrder = cfg.sectionOrder,
-                             expandAll = cfg.expandAllNavSections)
+                             expandAll = cfg.expandAllNavSections,
+                             sectionLabels = cfg.sectionLabels)
 
   proc fallbackHtml(): string =
     ## The HTTP-500 page: normal shell chrome with an error notice in place
@@ -231,7 +233,8 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       let navPages = buildNavPages(effManifest, loadEntry)
       let navigation = buildNavigationViewModel(navPages, entry.canonicalPath, doc.headingTree,
                                                 sectionOrder = cfg.sectionOrder,
-                                                expandAll = cfg.expandAllNavSections)
+                                                expandAll = cfg.expandAllNavSections,
+                                                sectionLabels = cfg.sectionLabels)
       ## `layout: minimal` front matter opts a page into the auth-style
       ## minimal-chrome frame (no sidebar/header-nav/TOC/footer); every other
       ## page keeps the full docs chrome, unchanged.
@@ -256,7 +259,8 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       let navPages = buildNavPages(effManifest, loadEntry)
       let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
                                                 sectionOrder = cfg.sectionOrder,
-                                                expandAll = cfg.expandAllNavSections)
+                                                expandAll = cfg.expandAllNavSections,
+                                                sectionLabels = cfg.sectionLabels)
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
           renderApiReferencePageHtml(pageTitle, apiVm, navigation,
@@ -276,7 +280,8 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       let navPages = buildNavPages(effManifest, loadEntry)
       let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
                                                 sectionOrder = cfg.sectionOrder,
-                                                expandAll = cfg.expandAllNavSections)
+                                                expandAll = cfg.expandAllNavSections,
+                                                sectionLabels = cfg.sectionLabels)
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
           renderSymbolReferencePageHtml(pageTitle, symVm, navigation,
@@ -305,7 +310,8 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       let navPages = buildNavPages(effManifest, loadEntry)
       let navigation = buildNavigationViewModel(navPages, entry.canonicalPath, doc.headingTree,
                                                 sectionOrder = cfg.sectionOrder,
-                                                expandAll = cfg.expandAllNavSections)
+                                                expandAll = cfg.expandAllNavSections,
+                                                sectionLabels = cfg.sectionLabels)
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
           renderTutorialPageHtml(pageTitle, tut, doc.blocks, navigation,

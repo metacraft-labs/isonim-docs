@@ -20,3 +20,93 @@ Automatically generates critical HTML meta tags, OpenGraph data, Twitter cards, 
 - [ ] Automatically generates a robots.txt file pointing to the generated sitemap
 - [ ] Supports explicitly defined canonical URL tags to prevent SEO duplicate content penalties
 - [ ] Warns the developer during build if title or description metadata is missing
+- [ ] A site mounted under a host site writes none of the root-only files into its output directory and returns their content to the caller instead
+
+* Root-Only Files
+
+Some files a static host reads only at the root of a deployment, whatever
+path the documentation is served under. These are the *root-only files*:
+
+- =sitemap.xml=: every real (non-redirect) route as a canonical URL, built
+  from =DocsConfig.baseUrl=, in the route manifest's order;
+- =robots.txt=: allow everything, a =Sitemap:= line, and with =emitLlmsTxt=
+  a comment naming the =llms.txt= URL;
+- with =DocsConfig.emitLlmsTxt=, the agent-discovery files of
+  [[https://llmstxt.org][llmstxt.org]]: =llms.txt= (an index of every page,
+  grouped by section, with a link to =llms-full.txt=), =llms-full.txt= (every
+  page's title, URL, description and Markdown body in one file) and
+  =_headers= (the static-host header rules: a =Link= header advertising
+  =llms.txt= as =rel="describedby"= and =rel="llms-txt"= and =llms-full.txt=
+  as =rel="llms-full-txt"=, and UTF-8 content types for the two indexes and
+  for the =.md= page mirrors).
+
+The per-page =.md= mirrors (=<route>.md=, =<route>/index.md=,
+=<route>/index.html.md=) are not root-only: they sit beside their pages.
+
+** A site that owns its deployment root (the default)
+
+The build writes every root-only file into its output directory. A file of
+the same name in the site's =publicDir= is copied instead and never
+overwritten. Each page's head links its own =.md= mirror
+(=rel="alternate"=) and =llms.txt= (=rel="describedby"=). With =basePath=
+set, the indexes and the =_headers= rules are at the base path, like every
+other root-relative URL the build emits.
+
+** A documentation site mounted under a path of a host site
+
+A documentation site can be built to be served under a path of a larger
+host site (=https://example.com/docs/=, with the host's own pages around
+it). The host owns the deployment root, so it writes one sitemap, one
+=robots.txt=, the agent indexes and the =_headers= rules for the whole
+deployment. The site sets =DocsConfig.mountedUnderHost= to =true=, with
+=basePath= set to the mount path and =baseUrl= to the absolute URL of the
+mount (=https://example.com/docs=).
+
+With the switch on, =buildSite= writes none of the root-only files into its
+output directory. It returns their content to the caller through its
+=rootFiles= parameter, a =HostRootFiles= object:
+
+- =pageUrls=: the canonical URLs the sitemap would list, in the same order;
+- =llmsTxt= and =llmsFullTxt=: the bodies of the two indexes;
+- =headers=: the =_headers= rules.
+
+The three bodies are empty without =emitLlmsTxt=. =buildSite= fills
+=rootFiles= whenever the caller passes one; with the switch off it still
+writes the files as well, so the switch decides only where the files go.
+The returned content is what the framework generates: a file the site
+supplies through =publicDir= is copied into the output directory either
+way, and the build does not return it.
+
+The host serves the agent indexes at its root (=/llms.txt=,
+=/llms-full.txt=), where agents look for them. So, with the switch on, every
+reference to the two indexes names the root of the host's origin rather
+than the base path:
+
+- the =llms.txt= link to =llms-full.txt= is the origin of =baseUrl= followed
+  by =/llms-full.txt=;
+- the =_headers= rules give the two indexes at =/llms.txt= and
+  =/llms-full.txt=, and the =.md= mirrors at =<basePath>/*.md=;
+- each page's =rel="describedby"= link names =/llms.txt= at the host's root.
+  With a base path it is written as an absolute URL (the origin of =baseUrl=
+  followed by =/llms.txt=), because the build adds the base path to every
+  root-relative link in a page; a mounted site with a base path therefore
+  sets an absolute =baseUrl=. When it does not, the build still completes
+  and reports a build warning naming the misconfiguration, since the link
+  would otherwise name =<basePath>/llms.txt= without notice.
+
+When the base path is empty, the root of the host's origin and the site's
+root are the same place, so these references, and every file other than the
+root-only ones, are byte-identical to a build with the switch off. With a
+base path, the page links inside the indexes, the =.md= mirrors and every
+output file other than the pages' =describedby= links are too. With the
+switch off, the default, nothing changes: the output is byte-identical to a
+build of a configuration without the switch.
+
+** Acceptance Criteria
+
+- [ ] With =mountedUnderHost=, none of =sitemap.xml=, =robots.txt=, =llms.txt=, =llms-full.txt= or =_headers= is in the output directory, and, when the base path is empty, every other file is byte-identical to a build with the switch off
+- [ ] =pageUrls= equals the =<loc>= list of the sitemap the same build writes with the switch off
+- [ ] When the base path is empty, =llmsTxt=, =llmsFullTxt= and =headers= equal the files the same build writes with the switch off
+- [ ] With a base path, the returned indexes and header rules, and each page's =describedby= link, name the indexes at the root of the host's origin and the =.md= mirrors under the base path
+- [ ] Without =emitLlmsTxt=, the returned bodies are empty and only the sitemap and =robots.txt= are withheld
+- [ ] With =emitLlmsTxt=, a base path and no absolute http(s) =baseUrl=, the build reports a warning

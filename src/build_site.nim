@@ -26,6 +26,30 @@ import isonim/static/assets
 import isonim/static/exporter
 import isonim/static/sitemap
 import isonim/static/robots
+import isonim/static/urls
+
+type
+  HostRootFiles* = object
+    ## The content of the root-only files of a build: the files a static host
+    ## reads only at the root of a deployment. A site mounted under a host
+    ## site (`DocsConfig.mountedUnderHost`) does not write them; `buildSite`
+    ## hands them to the caller through its `rootFiles` parameter, and the
+    ## host writes one root `sitemap.xml`, `robots.txt`, `llms.txt`,
+    ## `llms-full.txt` and `_headers` for the whole deployment. The content is
+    ## what the framework generates; a file of the same name a site supplies
+    ## through `publicDir` is not reflected here.
+    pageUrls*: seq[string]
+      ## The canonical URL of every real (non-redirect) route, in the route
+      ## manifest's order: exactly the `<loc>` list of the `sitemap.xml` the
+      ## build writes when it owns its root.
+    llmsTxt*: string
+      ## The `llms.txt` index (`llmstxt.org`); empty unless `emitLlmsTxt`.
+    llmsFullTxt*: string
+      ## The `llms-full.txt` corpus; empty unless `emitLlmsTxt`.
+    headers*: string
+      ## The static-host `_headers` rules (`Link` advertising the indexes,
+      ## content types of the indexes and the `.md` mirrors); empty unless
+      ## `emitLlmsTxt`.
 
 const bundledDefaultStylesheet = staticRead("../assets/style.css")
   ## The framework's own content-agnostic, token-driven stylesheet,
@@ -161,7 +185,24 @@ proc collectSeoWarnings*(manifest: RouteManifest): seq[string] =
     if entry.meta.title.len == 0:
       result.add "page '" & entry.canonicalPath & "' is missing a title"
 
-proc writeSitemapAndRobots(outDir: string; manifest: RouteManifest; cfg: DocsConfig) =
+proc collectMountWarnings*(cfg: DocsConfig): seq[string] =
+  ## A site mounted under a host (`cfg.mountedUnderHost`) with a base path
+  ## links the host-root `llms.txt` from each page's head by an absolute URL
+  ## built from the origin of `baseUrl` (`llms_txt.agentIndexHeadHref`),
+  ## because the base-path pass prefixes every root-relative page link with
+  ## the mount path. Without an http(s) `baseUrl` there is no origin to build
+  ## it from: the link stays root-relative and ends up naming
+  ## `<basePath>/llms.txt`, which the host does not serve. The build can still
+  ## complete, so, like a missing description, this is a warning and not a
+  ## failure; pure over the config so it is testable on its own.
+  if cfg.mountedUnderHost and cfg.emitLlmsTxt and
+      normalizeBasePath(cfg.basePath).len > 0 and webOrigin(cfg.baseUrl).len == 0:
+    result.add "mountedUnderHost with basePath '" & cfg.basePath &
+      "' needs an absolute http(s) baseUrl, not '" & cfg.baseUrl &
+      "': each page's describedby link would name the mount instead of the host's /llms.txt"
+
+proc writeSitemapAndRobots(outDir: string; manifest: RouteManifest; cfg: DocsConfig;
+                           rootFiles: ref HostRootFiles) =
   ## M6 deliverable 1: emit `sitemap.xml` (every real, non-redirect route
   ## as an absolute URL derived from `cfg.baseUrl`) and a sensible default
   ## `robots.txt` (allow all + a `Sitemap:` line) into the output dir. A
@@ -169,11 +210,20 @@ proc writeSitemapAndRobots(outDir: string; manifest: RouteManifest; cfg: DocsCon
   ## wins: it is never overwritten. The sitemap lists the routes in the
   ## manifest's own order (`isonim/static/sitemap.renderSitemap` keeps the
   ## order it is given); robots.txt is `isonim/static/robots`' default policy.
+  ## The sitemap's URLs go to `rootFiles` when the caller asked for them; a
+  ## site mounted under a host (`cfg.mountedUnderHost`) writes neither file,
+  ## because both belong to the host's root.
   var entries: seq[SitemapEntry] = @[]
   for entry in manifest.entries:
     if entry.pageKind == pkRedirect:
       continue
     entries.add sitemapEntry(cfg.baseUrl, entry.canonicalPath)
+  if not rootFiles.isNil:
+    for e in entries:
+      rootFiles.pageUrls.add e.loc
+  if cfg.mountedUnderHost:
+    info "ssg_root_files_returned_to_host", file = "sitemap.xml", urls = entries.len
+    return
   let sitemap = renderSitemap(entries)
   writeFile(outDir / "sitemap.xml", sitemap)
   info "ssg_sitemap_written", path = outDir / "sitemap.xml", bytes = sitemap.len
@@ -189,10 +239,14 @@ proc writeSitemapAndRobots(outDir: string; manifest: RouteManifest; cfg: DocsCon
     info "ssg_robots_written", path = robotsPath, bytes = robots.len
 
 proc writeAgentDiscoveryFiles(outDir, contentDir: string;
-                              manifest: RouteManifest; cfg: DocsConfig) =
+                              manifest: RouteManifest; cfg: DocsConfig;
+                              rootFiles: ref HostRootFiles) =
   ## Emit default `llms.txt`, `llms-full.txt`, per-route raw `.md` topic files,
   ## and `_headers` when `cfg.emitLlmsTxt` is enabled, without overwriting files
-  ## a consumer placed in `publicDir`.
+  ## a consumer placed in `publicDir`. The bodies of the three root-only files
+  ## go to `rootFiles` when the caller asked for them. A site mounted under a
+  ## host (`cfg.mountedUnderHost`) writes only the `.md` mirrors, which sit
+  ## beside their pages; the root-only files belong to the host's root.
   if not cfg.emitLlmsTxt:
     return
   for entry in manifest.entries:
@@ -204,6 +258,13 @@ proc writeAgentDiscoveryFiles(outDir, contentDir: string;
       if not fileExists(mdPath):
         createDir(mdPath.parentDir)
         writeFile(mdPath, mdBody)
+  if not rootFiles.isNil:
+    rootFiles.llmsTxt = renderLlmsTxt(cfg, manifest)
+    rootFiles.llmsFullTxt = renderLlmsFullTxt(cfg, contentDir, manifest)
+    rootFiles.headers = renderLlmsHeaders(cfg.basePath, cfg.mountedUnderHost)
+  if cfg.mountedUnderHost:
+    info "ssg_root_files_returned_to_host", file = "llms.txt, llms-full.txt, _headers"
+    return
   let llmsPath = outDir / "llms.txt"
   if not fileExists(llmsPath):
     let body = renderLlmsTxt(cfg, manifest)
@@ -225,7 +286,7 @@ proc buildSite*(outDir = "public"; contentDir = "tests/fixtures/mini-site";
                  cfg: DocsConfig = docsConfig(); assetsDir = "assets";
                  publicDir = ""; warnings: ref seq[string] = nil;
                  host: PluginHost = PluginHost(); docsTokensCss = "";
-                 clientEntry = ""): int =
+                 clientEntry = ""; rootFiles: ref HostRootFiles = nil): int =
   ## Statically generates the whole site; returns the page count.
   ## `manifest`'s framework default (M1 corrective deliverable 2)
   ## auto-discovers the route table from `contentDir`, exactly like
@@ -239,13 +300,24 @@ proc buildSite*(outDir = "public"; contentDir = "tests/fixtures/mini-site";
   ## deliverable 1: `warnings`, if given, receives the observable SEO
   ## build warnings (a page missing description/title) this build produced
   ## -- they are always logged via the structured `ssg_*` logger too,
-  ## never silent, and never a hard failure.
+  ## never silent, and never a hard failure. It also receives the
+  ## configuration warnings of `collectMountWarnings`.
+  ## `rootFiles`, if given, receives the content of the root-only files
+  ## (`HostRootFiles`: the sitemap's URLs and, with `emitLlmsTxt`, the
+  ## `llms.txt`, `llms-full.txt` and `_headers` bodies), whatever
+  ## `cfg.mountedUnderHost` says. With `mountedUnderHost` the build writes
+  ## none of those files (nor `robots.txt`) into `outDir`, so a site mounted
+  ## under a host passes `rootFiles` and the host writes them at its root.
+  ## It is reset at the start of the build, so it never carries a previous
+  ## build's content.
   ## M11 deliverable 1: resolve the config through every `onConfig` hook
   ## ONCE, at the start of the build, so every downstream artifact
   ## (rendered pages, sitemap, robots) sees the same plugin-adjusted
   ## config. An empty host leaves `cfg` untouched.
   var cfg = cfg
   applyOnConfig(host, cfg)
+  if not rootFiles.isNil:
+    rootFiles[] = HostRootFiles()
 
   ## Content renderers can activate links/anchors that default parsing leaves
   ## literal. Validate using the complete explicit host before publication.
@@ -286,8 +358,11 @@ proc buildSite*(outDir = "public"; contentDir = "tests/fixtures/mini-site";
   let seoWarnings = collectSeoWarnings(manifest)
   for w in seoWarnings:
     warn "ssg_seo_warning", detail = w
+  let mountWarnings = collectMountWarnings(cfg)
+  for w in mountWarnings:
+    warn "ssg_mount_warning", detail = w
   if not warnings.isNil:
-    warnings[] = seoWarnings
+    warnings[] = seoWarnings & mountWarnings
 
   ## Render every route once, up front, so the purge step below sees
   ## every class used anywhere on the site before any asset is hashed.
@@ -336,8 +411,10 @@ proc buildSite*(outDir = "public"; contentDir = "tests/fixtures/mini-site";
     bytes = searchIndexJson.len
 
   ## M6 deliverable 1: sitemap.xml (all routes) + a default robots.txt.
-  writeSitemapAndRobots(stage, manifest, cfg)
-  writeAgentDiscoveryFiles(stage, contentDir, manifest, cfg)
+  ## With `cfg.mountedUnderHost` both write only what is not root-only (the
+  ## `.md` mirrors) and hand the rest to `rootFiles`.
+  writeSitemapAndRobots(stage, manifest, cfg, rootFiles)
+  writeAgentDiscoveryFiles(stage, contentDir, manifest, cfg, rootFiles)
 
   var sitePages: seq[SitePage] = @[]
   for (routePath, html) in pages:

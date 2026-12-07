@@ -143,7 +143,7 @@ when not defined(js):
 })();
 """.}
 
-import std/unittest
+import std/[unittest, tables]
 import isonim/web/dom_api
 import isonim/web/web_renderer
 import isonim/content/markdown
@@ -152,6 +152,7 @@ import ../../src/components/navigation_view
 import ../../src/components/theme_toggle
 import ../../src/core/theme_vm
 import ../../src/core/search_vm
+import ../../src/components/search_view
 import ../../src/docs_client
 
 proc fireClick(el: Element) {.importcpp: "#.dispatchEvent({type: 'click'})".}
@@ -159,6 +160,9 @@ proc fireKey(el: Element; key: cstring) {.importcpp: "#.dispatchEvent({type: 'ke
 proc getAttr(el: Element; name: cstring): cstring {.importcpp: "(#.getAttribute(#) || '')".}
 proc hasAttr(el: Element; name: cstring): bool {.importcpp: "(#.getAttribute(#) !== null)".}
 proc lastCopied(): cstring {.importcpp: "globalThis.__lastClip()".}
+proc setInputValue(el: Element; v: cstring) {.importcpp: "#.value = #".}
+proc fireInput(el: Element) {.importcpp: "#.dispatchEvent({type: 'input'})".}
+proc textOf(el: Element): cstring {.importcpp: "#.textContent".}
 
 suite "docs_client progressive enhancement on static MPA DOM":
   test "mountStaticDocsClient wires :::tabs click + keyboard, Copy code, sidebar collapse and theme toggle":
@@ -220,3 +224,25 @@ suite "docs_client progressive enhancement on static MPA DOM":
     let themeBtn = getElementById(document, cstring(themeToggleId))
     fireClick(themeBtn)
     check $getAttr(themeBtn, "data-theme") == "dark"
+
+  test "mountStaticDocsClient draws search result badges with the site's section labels":
+    # The static page's search box, as the server rendered it: the input and
+    # results wrapper the client finds by id.
+    let r = WebRenderer()
+    r.appendChild(Node(documentBody(document)),
+      renderSearchBox[WebRenderer, Node](r, newSearchViewModel()))
+    let index = SearchIndex(entries: @[
+      SearchEntry(routePath: "/api/overview", title: "Label Overview", section: "api"),
+      SearchEntry(routePath: "/guide/intro", title: "Label Intro", section: "guide")])
+    mountStaticDocsClient(index, sectionLabels = {"api": "API Reference"}.toTable)
+    let inputEl = getElementById(document, cstring(searchInputId))
+    let wrapper = getElementById(document, cstring(searchResultsWrapperId))
+    setInputValue(inputEl, "label")
+    fireInput(inputEl)
+    var badges: seq[string] = @[]
+    for b in findAllElementsByClass(Node(wrapper), cstring(searchResultSectionClass)):
+      badges.add $textOf(b)
+    # Both entries match; their ranked order is not what this test is about.
+    check badges.len == 2
+    check "API Reference" in badges
+    check "Guide" in badges

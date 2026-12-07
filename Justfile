@@ -76,6 +76,8 @@ docs-test-c:
     nim c -r tests/docs/test_chrome_hooks_noop_when_unset.nim
     nim c -r tests/docs/test_markdown_emphasis_and_wrapped_lists.nim
     nim c -r tests/docs/test_llms_txt_generation.nim
+    nim c -r tests/docs/test_section_labels.nim
+    nim c -r tests/docs/test_mounted_root_files.nim
     nim c -r tests/tokens/test_token_css_emitter.nim
     nim c -r tests/docs/test_no_legacy_apis.nim
     nim c -r tests/test_markdown_ast_compat.nim
@@ -144,6 +146,7 @@ docs-test-js: tailwind-bootstrap
     nim js -r tests/docs/test_csp_analytics.nim
     nim js -r tests/docs/test_markdown_emphasis_and_wrapped_lists.nim
     nim js -r tests/docs/test_docs_client_static_mount.nim
+    nim js -r tests/docs/test_section_labels.nim
     nim js -r tests/test_markdown_ast_compat.nim
 
 # Run the full dual-target docs test matrix.

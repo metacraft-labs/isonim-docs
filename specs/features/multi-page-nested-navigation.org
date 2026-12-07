@@ -20,3 +20,49 @@ Provides hierarchical, multi-level sidebar navigation parsed from configuration 
 - [ ] Tree collapses into a mobile-friendly hamburger drawer on viewports under 768px
 - [ ] Auto-generates a sensible fallback tree from filesystem directories if config is missing
 - [ ] Supports external links with appropriate external icon and target blank attributes
+- [ ] A section's display label comes from the site configuration's section labels when the configuration names it, and from the humanized section key otherwise
+
+* Section Labels
+
+A section is a content directory, and its *section key* is the directory's
+path relative to the content root, segments joined with =/= (=api=,
+=guide=, =guide/advanced=). By default a section is shown under its
+humanized key: each =-= or =_= separated word title-cased (=api= is shown as
+"Api", =getting-started= as "Getting Started"). A nested section in the
+sidebar is shown under its own last segment ("Advanced", not "Guide
+Advanced").
+
+=DocsConfig.sectionLabels= maps a section key to the label a site wants
+instead, for a name the humanizer cannot produce, such as =api= shown as "API
+Reference". The key is matched exactly and in full, so a nested section is
+named by its full key (=guide/advanced=). A section the map does not name
+keeps its humanized label, so an empty map, the default, changes nothing and
+every existing site's output is unchanged. Renaming a section this way never
+changes a URL: the directory name still forms the route.
+
+The label is shown wherever the site names a section:
+
+- the sidebar section heading;
+- the section crumb of the breadcrumbs (Home > Section > Page);
+- the section headings of the generated =llms.txt= index (see
+  seo-and-metadata-generation.org);
+- the section badge of each search result.
+
+The search index carries section keys, not labels, and is unchanged: the
+badge is mapped through the same labels, with the same humanized fallback,
+when a result is drawn. The framework's own client mount reads the labels
+from the =DocsConfig= it is mounted with. A static site's client entry passes
+the same map to =mountStaticDocsClient=, since that client has no
+=DocsConfig= of its own. The server-rendered result lists take the map too.
+
+The previous/next links name pages, not sections, so a label does not appear
+in them.
+
+** Acceptance Criteria
+
+- [ ] With ={"api": "API Reference"}= the sidebar heading and the breadcrumb section crumb of a page under =api/= read "API Reference"
+- [ ] A section the map does not name is shown under its humanized key in the sidebar and breadcrumbs
+- [ ] A nested section is labelled by its full key; an unlisted nested section keeps its humanized last segment
+- [ ] With =emitLlmsTxt=, the =llms.txt= section heading uses the label
+- [ ] A search result's section badge uses the label, in the inline results and the search overlay, drawn by the client or on the server
+- [ ] With an empty map the built output is byte-identical to a build without the setting
