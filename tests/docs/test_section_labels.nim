@@ -52,7 +52,8 @@ suite "section labels -- navigation ViewModels (dual-target)":
     let api = buildBreadcrumbs(pages, "/api/overview", sectionLabels = labels)
     check api.len == 3
     check api[1].title == "API Reference"
-    check api[1].routePath == "/api"
+    # `pages` has no `/api` index page, so the crumb is named, not linked.
+    check api[1].routePath == ""
     check buildBreadcrumbs(pages, "/guide/intro", sectionLabels = labels)[1].title == "Guide"
     check buildBreadcrumbs(pages, "/guide/advanced/tips", sectionLabels = labels)[1].title ==
       "Advanced Topics"
@@ -98,12 +99,13 @@ when not defined(js):
 
         let apiPage = readFile(outDir / "api" / "overview" / "index.html")
         check apiPage.contains("aria-expanded=\"true\">API Reference</button>")
-        check apiPage.contains("<a href=\"/api\">API Reference</a>")
+        # No `api/index.md`: the section crumb is the label as plain text.
+        check apiPage.contains("<li class=\"docs-nav-breadcrumb\"><span>API Reference</span></li>")
         check not apiPage.contains(">Api<")
         # The unlisted section keeps its humanized key, in both places.
         check apiPage.contains("aria-expanded=\"true\">Guide</button>")
         check readFile(outDir / "guide" / "intro" / "index.html").contains(
-          "<a href=\"/guide\">Guide</a>")
+          "<li class=\"docs-nav-breadcrumb\"><span>Guide</span></li>")
 
         let llms = readFile(outDir / "llms.txt")
         check llms.contains("## API Reference\n")
@@ -118,5 +120,5 @@ when not defined(js):
                         cfg = labelConfig()) > 0
         let apiPage = readFile(outDir / "api" / "overview" / "index.html")
         check apiPage.contains("aria-expanded=\"true\">Api</button>")
-        check apiPage.contains("<a href=\"/api\">Api</a>")
+        check apiPage.contains("<li class=\"docs-nav-breadcrumb\"><span>Api</span></li>")
         check readFile(outDir / "llms.txt").contains("## Api\n")

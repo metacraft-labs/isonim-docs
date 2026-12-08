@@ -21,6 +21,7 @@ Provides hierarchical, multi-level sidebar navigation parsed from configuration 
 - [ ] Auto-generates a sensible fallback tree from filesystem directories if config is missing
 - [ ] Supports external links with appropriate external icon and target blank attributes
 - [ ] A section's display label comes from the site configuration's section labels when the configuration names it, and from the humanized section key otherwise
+- [ ] A breadcrumb links only to a page that exists: a section without an index page is named in the breadcrumbs as plain text
 
 * Section Labels
 
@@ -66,3 +67,23 @@ in them.
 - [ ] With =emitLlmsTxt=, the =llms.txt= section heading uses the label
 - [ ] A search result's section badge uses the label, in the inline results and the search overlay, drawn by the client or on the server
 - [ ] With an empty map the built output is byte-identical to a build without the setting
+
+* Breadcrumbs
+
+A page's breadcrumbs are Home, then, for a page inside a section, a crumb
+naming the section (Home > Section > Page), then the page itself. Home links
+to the site root and the page's own crumb is marked current and not linked.
+
+The section crumb links to the section's index page, the page whose route is
+the section's own route (=guide/index.md= is served at =/guide=). A section
+does not need an index page: a directory of pages is a section either way.
+When the section has no index page, the section crumb is plain text, a
+=<span>= with the section's label and no link, because a link would lead to
+a path the site does not serve. Whether the index exists is read from the
+same page list the sidebar is built from, so a breadcrumb never links to a
+page the navigation does not know.
+
+** Acceptance Criteria
+
+- [ ] The section crumb of a page in a section with an index page links to that index page
+- [ ] The section crumb of a page in a section without an index page is a =<span>= with the section's label and no link, in the server-rendered page and in the client renderer

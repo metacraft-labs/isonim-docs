@@ -39,15 +39,18 @@ suite "docs navigation ViewModel rendering -- MockRenderer (Tier 2, dual-target)
     require breadcrumbNav != nil
     check getAttribute(r, breadcrumbNav, "aria-label") == "breadcrumbs"
 
+    # The fixture has no `/guide` index page, so the section crumb is plain
+    # text: Home is the only link.
     let links = findAllByTag(breadcrumbNav, "a")
-    check links.len == 2
+    check links.len == 1
     check getAttribute(r, links[0], "href") == "/"
     check textContent(links[0]) == "Home"
-    check getAttribute(r, links[1], "href") == "/guide"
-    check textContent(links[1]) == "Guide"
 
-    let current = findByTag(breadcrumbNav, "span")
-    require current != nil
+    let spans = findAllByTag(breadcrumbNav, "span")
+    require spans.len == 2
+    check textContent(spans[0]) == "Guide"
+    check getAttribute(r, spans[0], "aria-current") == ""
+    let current = spans[1]
     check getAttribute(r, current, "aria-current") == "page"
     check textContent(current) == "The ui DSL"
 
@@ -119,7 +122,9 @@ suite "docs navigation ViewModel rendering -- SSR string (Tier 2, dual-target)":
     check html.startsWith("<div class=\"" & navRegionClass & "\">")
     check html.contains("aria-label=\"breadcrumbs\"")
     check html.contains("<a href=\"/\">Home</a>")
-    check html.contains("<a href=\"/guide\">Guide</a>")
+    # The fixture has no `/guide` index page: the section crumb is plain text.
+    check html.contains("<li class=\"" & breadcrumbItemClass & "\"><span>Guide</span></li>")
+    check not html.contains("<a href=\"/guide\">")
     check html.contains("<span class=\"" & breadcrumbCurrentClass & "\" aria-current=\"page\">The ui DSL</span>")
     check html.contains("aria-label=\"sidebar\"")
     check html.contains("<button type=\"button\" class=\"" & sidebarSectionTitleClass &

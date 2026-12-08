@@ -19,3 +19,50 @@ A robust internal linking engine that validates cross-references across the docu
 - [ ] API documentation generator creates stable, deterministic anchors for all exported code symbols
 - [ ] Users can reference API symbols using a short, specialized syntax (e.g., ])
 - [ ] Link resolver accurately handles complex relative path traversal (../../module.md)
+- [ ] The link check reports every relative link that resolves to no page and no file inside the content root, naming its file and line
+
+* Relative Links
+
+A link is *relative* when its target is a path that is neither absolute
+(=https://example.com/x=, =mailto:...=), protocol-relative (=//example.com=),
+root-relative (=/x=) nor a fragment of the same page (=#x=). A relative
+target is resolved against the directory of the page that contains it, to a
+path from the content root; a =..= segment above the content root is dropped,
+so a resolved path always lies inside it. A =#fragment= is kept apart from
+the path, and so is a =?query=.
+
+The resolved path is one of:
+
+- a page source, when it ends in =.md=: the link points at that page's route;
+- a page route, when its last segment has no file extension
+  (=../guide/=, =./install=);
+- a file, when its last segment has an extension (=./diagram.svg=,
+  =../downloads/sample.zip=).
+
+The build serves the link at the resolved path (with the base path in front
+of it, when one is set). The link check (=checkContentGraph= and
+=validateContentGraph=, run by the =check_links= gate) reports a relative
+link whose resolved path names nothing:
+
+- a page source or page route that is not the route of a page, or of an
+  alias of one (=no known route serves this target=);
+- a file that does not exist in the content directory (=no page or file in
+  the content root serves this target=).
+
+A link that climbs above the content root is resolved as described, so it is
+reported when what remains names no page and no file, which is the case the
+author did not intend: =../../examples/= written from =guide/intro.md= meant
+a directory outside the documentation, and resolves to =/examples=.
+
+Each report names the page's source file and a line, the line its body
+starts at (reports are per page, as for every other kind), and the target
+as the build would serve it. Root-relative and absolute links are not
+checked: they may name the host's pages or other sites, which the content
+graph does not know. Images are not links and are not part of this check.
+
+** Acceptance Criteria
+
+- [ ] A relative link to a file that exists in the content directory passes
+- [ ] A relative link to a file that does not exist is reported, with its file, line and resolved target
+- [ ] A relative link without an extension that names no route is reported
+- [ ] A relative link that climbs above the content root and names no page or file once resolved is reported

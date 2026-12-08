@@ -44,6 +44,14 @@ const unmatchableVersionPath = "/\x00unknown-version"
   ## unknown `/vX.Y/` prefix through it falls straight to the manifest's typed
   ## 404 instead of silently serving the latest content under a bogus version.
 
+const notFoundProbePath* = "/\x00not-found"
+  ## A path no real content route can match (for the same reason as
+  ## `unmatchableVersionPath`), which `renderRoute` answers with the
+  ## manifest's typed not-found page: `buildSite` renders it to write
+  ## `404.html`. A manifest with a pattern that matches any path (a
+  ## parameter route) has no not-found page, and rendering this path then
+  ## gives that route's page instead.
+
 proc htmlOpenTag(htmlLang: string): string =
   ## The document `<html>` open tag, carrying `lang="xx"` when i18n resolved a
   ## locale (M10 deliverable 3) and the bare `<html>` otherwise -- so an
@@ -107,6 +115,12 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
   ## `translations`-driven UI strings, `hreflang` alternates in `<head>`, and a
   ## `<html lang>` attribute. When `locales` is empty the whole i18n block is
   ## inert -- the exact pre-M10 behaviour.
+  ## A site mounted under a host with a base path (`config.marksHostLinks`)
+  ## renders the host's links -- logo, header links and the `<a>` elements of
+  ## `footerHtml` -- marked with `base_path.hostLinkAttr`, so the base-path
+  ## pass (`base_path.applyBasePathHtml`) keeps their URLs. Every other
+  ## configuration renders exactly as before.
+  let cfg = withHostLinksMarked(cfg)
   let localeOn = locales.locales.len > 0
   let versioningOn = versions.versions.len > 0
   let lres = resolveLocalePath(locales, path)

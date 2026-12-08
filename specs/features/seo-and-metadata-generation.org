@@ -98,9 +98,41 @@ When the base path is empty, the root of the host's origin and the site's
 root are the same place, so these references, and every file other than the
 root-only ones, are byte-identical to a build with the switch off. With a
 base path, the page links inside the indexes, the =.md= mirrors and every
-output file other than the pages' =describedby= links are too. With the
-switch off, the default, nothing changes: the output is byte-identical to a
-build of a configuration without the switch.
+output file other than the pages' =describedby= links and host links (next
+section) are too. With the switch off, the default, nothing changes: the
+output is byte-identical to a build of a configuration without the switch.
+
+*** Links to the host's own pages
+
+A mounted site usually shows the host's chrome around the documentation: a
+logo that leads to the host's home page, header links to the host's other
+pages, and a footer with links of the host's. The configuration gives them
+as the host writes them, root-relative (=/=, =/pricing=, =/llms.txt=), so the
+same build works on every deployment of the host (production, staging, a
+local server) without naming an origin.
+
+The base path belongs to the documentation's own URLs only, so these *host
+links* keep the URL the configuration gives. With the switch on and a
+non-empty base path, the host links are:
+
+- the =href= of the logo link (=DocsConfig.logoHref=);
+- the =href= of each header link (=DocsConfig.headerLinks=);
+- the =href= of each =<a>= element in =DocsConfig.footerHtml=.
+
+The build marks each of these =<a>= elements with the attribute
+=data-docs-host-link=, and the base-path pass leaves the =href= of an element
+that carries this attribute as written. The rule is the same for a
+root-relative, an absolute and a relative =href=: none of them is changed.
+Everything else keeps the base path: content links, the sidebar, the
+breadcrumbs, the previous/next links, the logo image (=siteLogo=), an image
+inside =footerHtml=, the stylesheet, the scripts and the search index. The
+base-path pass is the public =applyBasePathHtml=, so a host that renders a
+page per request with =renderRoute= and applies that pass to it, as
+=buildSite= does, gets the same result.
+
+Without a base path there is nothing to keep, so no attribute is added and
+the output stays byte-identical to a build with the switch off. With the
+switch off the attribute is never added, and the output is unchanged.
 
 ** Acceptance Criteria
 
@@ -110,3 +142,5 @@ build of a configuration without the switch.
 - [ ] With a base path, the returned indexes and header rules, and each page's =describedby= link, name the indexes at the root of the host's origin and the =.md= mirrors under the base path
 - [ ] Without =emitLlmsTxt=, the returned bodies are empty and only the sitemap and =robots.txt= are withheld
 - [ ] With =emitLlmsTxt=, a base path and no absolute http(s) =baseUrl=, the build reports a warning
+- [ ] With a base path, the logo link, the header links and the links in =footerHtml= keep the root-relative =href= the configuration gives, while content links, the sidebar and the logo image carry the base path
+- [ ] Without the switch, or without a base path, no =data-docs-host-link= attribute is emitted

@@ -78,6 +78,12 @@ docs-test-c:
     nim c -r tests/docs/test_llms_txt_generation.nim
     nim c -r tests/docs/test_section_labels.nim
     nim c -r tests/docs/test_mounted_root_files.nim
+    nim c -r tests/docs/test_base_path.nim
+    nim c -r tests/docs/test_mounted_host_links.nim
+    nim c -r tests/docs/test_static_not_found_page.nim
+    nim c -r tests/docs/test_breadcrumb_section_links.nim
+    nim c -r tests/docs/test_relative_link_targets.nim
+    nim c -r tests/docs/host_module_named_ssr/test_render_route_through_scaffold.nim
     nim c -r tests/tokens/test_token_css_emitter.nim
     nim c -r tests/docs/test_no_legacy_apis.nim
     nim c -r tests/test_markdown_ast_compat.nim
@@ -147,6 +153,7 @@ docs-test-js: tailwind-bootstrap
     nim js -r tests/docs/test_markdown_emphasis_and_wrapped_lists.nim
     nim js -r tests/docs/test_docs_client_static_mount.nim
     nim js -r tests/docs/test_section_labels.nim
+    nim js -r tests/docs/test_breadcrumb_section_links.nim
     nim js -r tests/test_markdown_ast_compat.nim
 
 # Run the full dual-target docs test matrix.

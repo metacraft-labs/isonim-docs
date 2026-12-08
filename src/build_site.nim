@@ -51,6 +51,11 @@ type
       ## content types of the indexes and the `.md` mirrors); empty unless
       ## `emitLlmsTxt`.
 
+const notFoundFileName* = "404.html"
+  ## The file the build writes the typed not-found page to, at the root of
+  ## its output directory: the name GitHub Pages, Cloudflare Pages and
+  ## Netlify serve for a path they cannot find.
+
 const bundledDefaultStylesheet = staticRead("../assets/style.css")
   ## The framework's own content-agnostic, token-driven stylesheet,
   ## embedded at compile time so `buildSite` can provision it as a
@@ -310,6 +315,9 @@ proc buildSite*(outDir = "public"; contentDir = "tests/fixtures/mini-site";
   ## under a host passes `rootFiles` and the host writes them at its root.
   ## It is reset at the start of the build, so it never carries a previous
   ## build's content.
+  ## The typed not-found page is written as `404.html` (`notFoundFileName`)
+  ## at the root of `outDir`, unless `publicDir` supplies one; it is not a
+  ## route and is not counted.
   ## M11 deliverable 1: resolve the config through every `onConfig` hook
   ## ONCE, at the start of the build, so every downstream artifact
   ## (rendered pages, sitemap, robots) sees the same plugin-adjusted
@@ -377,6 +385,23 @@ proc buildSite*(outDir = "public"; contentDir = "tests/fixtures/mini-site";
     usedClasses.incl extractUsedClasses(html)
     info "ssg_page_rendered", route = routePath, status = status, bytes = html.len
 
+  ## The typed not-found page, written as `404.html` (the file static hosts
+  ## serve for a path they cannot find). It is rendered here, with the pages,
+  ## so its classes (`.docs-not-found`, ...) take part in the purge below and
+  ## its stylesheet keeps their rules; it then goes through the same href
+  ## rewrites and base-path pass as every page. It is not a route: it is not
+  ## counted, listed in the sitemap or indexed for search. A `404.html` the
+  ## site supplies through `publicDir` is kept, and so is the absence of one
+  ## when a route of the manifest matches every path (no not-found page).
+  var notFoundHtml = ""
+  if not fileExists(stage / notFoundFileName):
+    let (nfStatus, nfHtml) = renderRoute(notFoundProbePath, contentDir, manifest, cfg,
+                                         host = host, strictRenderErrors = true)
+    if nfStatus == 404:
+      notFoundHtml = nfHtml
+      usedClasses.incl extractUsedClasses(nfHtml)
+      info "ssg_not_found_page_rendered", bytes = nfHtml.len
+
   ## Safelist the client-injected live-search result classes (see
   ## `search_view.searchRuntimeClasses`): they aren't in any static page's
   ## HTML, so without this the purge would strip their styling and live
@@ -416,14 +441,19 @@ proc buildSite*(outDir = "public"; contentDir = "tests/fixtures/mini-site";
   writeSitemapAndRobots(stage, manifest, cfg, rootFiles)
   writeAgentDiscoveryFiles(stage, contentDir, manifest, cfg, rootFiles)
 
+  proc finalizePage(html: string): string =
+    ## A rendered page as it is written: the placeholder->hashed asset URLs
+    ## rewritten, then the base path added. Base-path prefix LAST, so the
+    ## hashed `href`/`src`/search-index URLs are prefixed too (empty base =
+    ## no-op, byte-identical).
+    result = html
+    for (fromHref, toHref) in hrefRewrites:
+      result = result.replace(fromHref, toHref)
+    result = applyBasePathHtml(result, base)
+
   var sitePages: seq[SitePage] = @[]
   for (routePath, html) in pages:
-    var finalHtml = html
-    for (fromHref, toHref) in hrefRewrites:
-      finalHtml = finalHtml.replace(fromHref, toHref)
-    ## Base-path prefix LAST, so the placeholder->hashed `href`/`src`/search-index
-    ## URLs above are prefixed too (empty base = no-op, byte-identical).
-    finalHtml = applyBasePathHtml(finalHtml, base)
+    let finalHtml = finalizePage(html)
     # Docs routes have always been directory URLs, even a slug with
     # a .html suffix. The generic exporter also supports file routes.
     let directoryRoute = routePath.strip(leading = false, trailing = true, chars = {'/'}) & "/"
@@ -432,7 +462,12 @@ proc buildSite*(outDir = "public"; contentDir = "tests/fixtures/mini-site";
   ## Clean-URL files (`/` -> `index.html`, `/guide/dsl` ->
   ## `guide/dsl/index.html`), written in route order; two routes that map to
   ## the same file are an error instead of a silent overwrite.
-  let report = writeSiteTree(stage, sitePages)
+  var siteFiles: seq[SiteFile] = @[]
+  if notFoundHtml.len > 0:
+    let finalNotFound = finalizePage(notFoundHtml)
+    siteFiles.add SiteFile(path: notFoundFileName, content: finalNotFound)
+    info "ssg_not_found_page_written", path = outDir / notFoundFileName, bytes = finalNotFound.len
+  let report = writeSiteTree(stage, sitePages, siteFiles)
   commitStaging(staging, outDir)
   committed = true
   let count = report.pages.len

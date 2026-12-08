@@ -8,6 +8,7 @@ import std/tables
 import isonim/static/csp
 import isonim/static/scripts
 import isonim/static/urls
+import ./base_path
 
 # Moved to `isonim/static` (the CSP types and constructors, the site-URL
 # join and the script policy), re-exported so every existing import of
@@ -290,6 +291,30 @@ type
     lastUpdated*: string
     showLastUpdated*: bool
     needHelp*: tuple[heading: string, links: seq[tuple[label, href, icon: string]]]
+    hostLinks*: bool
+      ## Whether the logo link and the header links are the host's links of
+      ## a mounted site (`marksHostLinks`): the renderers then mark those
+      ## `<a>` elements with `base_path.hostLinkAttr`, so the base-path pass
+      ## keeps their URLs. `false` (the default) emits no marker.
+
+proc marksHostLinks*(cfg: DocsConfig): bool =
+  ## Whether the pages of `cfg` mark the host's links -- the logo link
+  ## (`logoHref`), the header links (`headerLinks`) and the `<a>` elements in
+  ## `footerHtml` -- with `base_path.hostLinkAttr`, so the base-path pass
+  ## leaves their URLs as the configuration gives them: a site mounted under
+  ## a host (`mountedUnderHost`) with a non-empty base path. Without a base
+  ## path there is nothing to keep, so no marker is emitted and the output is
+  ## byte-identical to a build with the switch off.
+  cfg.mountedUnderHost and normalizeBasePath(cfg.basePath).len > 0
+
+proc withHostLinksMarked*(cfg: DocsConfig): DocsConfig =
+  ## `cfg` as the page renderers take it: when `marksHostLinks(cfg)`, every
+  ## `<a>` element of `footerHtml` carries `base_path.hostLinkAttr`
+  ## (`base_path.markHostLinks`). Otherwise `cfg` unchanged. The logo and
+  ## header links are marked by the renderers, from `DocsChrome.hostLinks`.
+  result = cfg
+  if marksHostLinks(cfg):
+    result.footerHtml = markHostLinks(cfg.footerHtml)
 
 proc chromeOf*(cfg: DocsConfig): DocsChrome =
   ## Projects a `DocsConfig`'s M1 chrome hooks into the `DocsChrome` bundle the
@@ -304,6 +329,7 @@ proc chromeOf*(cfg: DocsConfig): DocsChrome =
     lastUpdated: cfg.lastUpdated,
     showLastUpdated: cfg.showLastUpdated,
     needHelp: cfg.needHelp,
+    hostLinks: marksHostLinks(cfg),
   )
 
 proc docsConfig*(): DocsConfig =

@@ -21,6 +21,7 @@ import ../core/shell_vm
 import ../core/search_vm
 import ../core/theme_vm
 import ../core/config
+import ../core/base_path
 import isonim/static/csp
 import isonim/static/head
 import isonim/static/scripts
@@ -112,15 +113,23 @@ const
   needHelpLinkClass* = "docs-need-help-link"
   needHelpLinkIconClass* = "docs-need-help-link-icon"
 
-proc renderHeaderNavHtml(links: seq[tuple[label, href: string]]): string =
+proc hostLinkMarker*(hostLinks: bool): string =
+  ## The attribute text that marks an `<a>` start tag as a host link of a
+  ## mounted site (`DocsChrome.hostLinks`, see `base_path.hostLinkAttr`):
+  ## `" data-docs-host-link"`, or "" when `hostLinks` is off, so an unmounted
+  ## page is byte-for-byte unchanged.
+  if hostLinks: " " & hostLinkAttr else: ""
+
+proc renderHeaderNavHtml(links: seq[tuple[label, href: string]]; hostLinks = false): string =
   ## metacraft-theme-parity M1 (Gap B): the OPTIONAL header nav-button group.
   ## Empty `links` (the framework default) -> "" (nothing emitted), so the
-  ## header is byte-for-byte the pre-M1 markup.
+  ## header is byte-for-byte the pre-M1 markup. With `hostLinks` (a mounted
+  ## site, `DocsChrome.hostLinks`) each link is marked as the host's.
   if links.len == 0: return ""
   result = "<nav class=\"" & headerNavClass & "\">"
   for link in links:
     result.add "<a class=\"" & headerNavBtnClass & "\" href=\"" & escapeAttr(link.href) &
-      "\">" & escapeHtml(link.label) & "</a>"
+      "\"" & hostLinkMarker(hostLinks) & ">" & escapeHtml(link.label) & "</a>"
   result.add "</nav>"
 
 proc renderDocsHeaderHtml*(pageTitle: string; search: SearchViewModel;
@@ -144,6 +153,11 @@ proc renderDocsHeaderHtml*(pageTitle: string; search: SearchViewModel;
   ## header adds a `.docs-header-nav` button group after the search box, and/or
   ## drops the title H1 (it moves into `.docs-main`) and/or drops the theme
   ## toggle (it moves into the sidebar pill).
+  ##
+  ## With `chrome.hostLinks` (a site mounted under a host with a base path,
+  ## `config.marksHostLinks`) the logo link and the header links are the
+  ## host's: each `<a>` carries `base_path.hostLinkAttr`, so the base-path
+  ## pass keeps the URL the configuration gives.
   var logoHtml = ""
   if siteLogo.len > 0:
     let img = "<img class=\"" & logoClass & "\" src=\"" & escapeAttr(siteLogo) &
@@ -151,7 +165,7 @@ proc renderDocsHeaderHtml*(pageTitle: string; search: SearchViewModel;
     logoHtml =
       if logoHref.len > 0:
         "<a class=\"" & logoLinkClass & "\" href=\"" & escapeAttr(logoHref) &
-          "\">" & img & "</a>"
+          "\"" & hostLinkMarker(chrome.hostLinks) & ">" & img & "</a>"
       else: img
   let titleHtml =
     if chrome.pageTitleInContent: ""
@@ -163,7 +177,7 @@ proc renderDocsHeaderHtml*(pageTitle: string; search: SearchViewModel;
     logoHtml &
     titleHtml &
     renderSearchBoxHtml(search) &
-    renderHeaderNavHtml(chrome.headerLinks) &
+    renderHeaderNavHtml(chrome.headerLinks, chrome.hostLinks) &
     toggleHtml &
   "</header>"
 

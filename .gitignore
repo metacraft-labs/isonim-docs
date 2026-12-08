@@ -80,6 +80,12 @@ tests/docs/test_no_legacy_apis
 tests/docs/test_llms_txt_generation
 tests/docs/test_section_labels
 tests/docs/test_mounted_root_files
+tests/docs/test_base_path
+tests/docs/test_mounted_host_links
+tests/docs/test_static_not_found_page
+tests/docs/test_breadcrumb_section_links
+tests/docs/test_relative_link_targets
+tests/docs/host_module_named_ssr/test_render_route_through_scaffold
 tests/docs/test_markdown_emphasis_and_wrapped_lists
 tests/docs/test_optional_config_hooks_are_noops_when_unset
 tests/docs/test_nginx_target

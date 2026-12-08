@@ -19,3 +19,34 @@ Provides robust error boundaries at both the component and routing levels, grace
 - [ ] Component-level runtime crashes (e.g., in embedded Live Components) do not crash the entire SPA
 - [ ] Crashed components display a localized, inline "Error rendering component" fallback UI
 - [ ] SSR errors return a proper 500 HTTP status code alongside a fallback HTML page
+- [ ] A static build writes the not-found page as =404.html= at the root of its output directory, styled by the build's stylesheet
+
+* The Not-Found Page of a Static Build
+
+A path that names no page renders the manifest's typed not-found page
+(=notFoundEntry=): the site frame, with its header, navigation and footer,
+and a =docs-not-found= notice in the main region. A server answers such a
+path with this page and status 404.
+
+A static host has no server to render it, so =buildSite= writes the same
+page into its output directory as =404.html=, the file static hosts serve
+for a path they cannot find (GitHub Pages, Cloudflare Pages and Netlify read
+it at the root of the deployment; Cloudflare Pages also reads the nearest
+=404.html= above the missing path, so a site served under a path of a host
+site gets its own not-found page there). The page is rendered by the same
+=renderRoute= as every other page, from a path no route matches, and goes
+through the same build steps:
+
+- the classes it uses take part in the stylesheet purge, so its own rules,
+  such as =.docs-not-found=, stay in the stylesheet;
+- its asset URLs are rewritten to the content-hashed names;
+- the base path is added like on every other page.
+
+A =404.html= the site supplies through =publicDir= is kept and not
+overwritten. The not-found page is not a route: it is not counted in the
+page count =buildSite= returns, and it is not listed in the sitemap or the
+search index. A host that serves the built directory under a path of its own
+site uses this file instead of rendering the page itself. Rendering it is not
+a build warning: the path it is rendered from names no page by design, so the
+warnings =buildSite= reports to its caller do not include it, and a site with
+no defects builds with no warnings.

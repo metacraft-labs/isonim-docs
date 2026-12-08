@@ -19,3 +19,27 @@ The core infrastructural capability allowing identical IsoNim components to rend
 - [ ] Client bundle successfully attaches event listeners to pre-rendered HTML during the hydration phase
 - [ ] Hydration phase completes without visual layout shifts, DOM replacement, or console mismatch errors
 - [ ] Application seamlessly transitions to SPA client-side routing after initial hydration is complete
+- [ ] A site reaches the server render (=renderRoute=) and everything its parameters need through the =docs_scaffold= entry module alone
+
+* The Entry Module of a Site's Build
+
+A site's build and development server import one module of the framework,
+=docs_scaffold=. Beside its own helpers it re-exports what a C-target site
+needs to build and to serve its pages:
+
+- =buildSite= and the types of its parameters and results (=build_site=);
+- the development server (=dev_server=);
+- the server render =renderRoute=, which renders one path to
+  =(status, html)=, and the types and constructors of its parameters:
+  =DocsConfig= and =docsConfig= (=core/config=), =RouteManifest= and
+  =buildManifestFromContent= (=core/routes=), =VersionCatalog=,
+  =LocaleCatalog=, =TranslationTable= and =PluginHost=;
+- =applyBasePathHtml= and =normalizeBasePath= (=core/base_path=), the pass
+  =buildSite= applies to each rendered page, so a host that renders a page
+  per request can produce exactly what the build writes.
+
+A site must not need to import the framework's =ssr= module by name. Nim
+resolves =import ssr= through the search path, so a site that has a module
+of its own called =ssr= (a common name for a server entry) cannot import the
+framework's; through =docs_scaffold= the render is reachable whatever the
+site's own modules are called.

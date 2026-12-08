@@ -69,7 +69,9 @@ type
 
   Breadcrumb* = object
     title*: string
-    routePath*: string
+    routePath*: string ## The crumb's link target; "" for a crumb that is not
+                       ## a link (a section without an index page), the same
+                       ## empty-string sentinel `AdjacentPage` uses.
     isCurrent*: bool
 
   AdjacentPage* = object
@@ -269,7 +271,10 @@ proc buildBreadcrumbs*(pages: seq[NavPage]; activeRoutePath: string;
   ## root and an unresolvable active route (e.g. mid-404) both collapse
   ## to a single, non-forked Home crumb. The section crumb is the
   ## section's label from `sectionLabels` (by its full key), else its
-  ## humanized full key.
+  ## humanized full key. A section need not have an index page: when no
+  ## page of `pages` is served at the section's route, the section crumb
+  ## has no route (`routePath == ""`) and renders as plain text, so a
+  ## breadcrumb never links to a path the site does not serve.
   result.add Breadcrumb(title: siteTitle, routePath: "/", isCurrent: activeRoutePath == "/")
   if activeRoutePath == "/":
     return
@@ -283,9 +288,16 @@ proc buildBreadcrumbs*(pages: seq[NavPage]; activeRoutePath: string;
   if not found:
     return
   if active.section.len > 0:
+    let sectionRoute = deriveRoutePath(active.section, "index")
+    var hasIndexPage = false
+    for page in pages:
+      if page.routePath == sectionRoute:
+        hasIndexPage = true
+        break
     result.add Breadcrumb(title: sectionLabel(active.section, sectionLabels,
                                               humanizeKey(active.section)),
-                           routePath: deriveRoutePath(active.section, "index"), isCurrent: false)
+                           routePath: (if hasIndexPage: sectionRoute else: ""),
+                           isCurrent: false)
   result.add Breadcrumb(title: active.title, routePath: active.routePath, isCurrent: true)
 
 proc buildAdjacentPages*(pages: seq[NavPage]; activeRoutePath: string;

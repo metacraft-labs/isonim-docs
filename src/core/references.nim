@@ -37,6 +37,10 @@ type
                      ## `guide/index.md` and `guide.md`), not a broken
                      ## link, but exactly the kind of silent-at-runtime
                      ## failure this module exists to catch at build time.
+    riUnknownFile    ## A relative link whose resolved target names a file
+                     ## (its last segment has an extension) that does not
+                     ## exist in the content directory. See "Relative Links"
+                     ## in specs/features/cross-link-resolution-system.org.
     riUnknownSymbol  ## M8 deliverable 2: a `[[sym:...]]` code-symbol
                      ## cross-reference whose query resolves to no exported
                      ## symbol in any `pkSymbolReference` page's parsed
@@ -62,6 +66,7 @@ proc formatReferenceIssue*(issue: ReferenceIssue): string =
   let reason =
     case issue.kind
     of riUnknownRoute: "no known route serves this target"
+    of riUnknownFile: "no page or file in the content root serves this target"
     of riUnknownAnchor: "target page has no such anchor"
     of riDuplicateRoute: "another content file already resolves to this same route"
     of riUnknownSymbol: "no exported symbol matches this [[sym:...]] reference"
@@ -115,7 +120,9 @@ proc checkPageReferences*(doc: MarkdownDoc; source: ContentSource; ownRoutePath:
                            knownRoutes: HashSet[string];
                            anchorsByRoute: Table[string, HashSet[string]];
                            aliases: Table[string, string] = initTable[string, string]();
-                           symbolIndex: Table[string, string] = initTable[string, string]()):
+                           symbolIndex: Table[string, string] = initTable[string, string]();
+                           contentFiles: HashSet[string] = initHashSet[string]();
+                           checkFiles = false):
     seq[ReferenceIssue] =
   ## Checks every internal link `doc` carries against the rest of the
   ## content graph: a same-page `#fragment` must name one of this page's
@@ -125,9 +132,12 @@ proc checkPageReferences*(doc: MarkdownDoc; source: ContentSource; ownRoutePath:
   ## 3's redirect table plugs into without this module forking a second
   ## notion of "known route"), and if it also carries a `#fragment`, that
   ## fragment must be one of the *destination* page's own anchors.
-  ## Static-asset references (`isPageHref` false) and external/absolute
-  ## links (`isRelative` false, besides same-page fragments) are out of
-  ## scope and never flagged.
+  ## External/absolute links (`isRelative` false, besides same-page
+  ## fragments) are out of scope and never flagged. A relative link to a
+  ## file (`isPageHref` false) is flagged `riUnknownFile` when `checkFiles`
+  ## is on and its path (`/`-rooted, from the content root) is not in
+  ## `contentFiles`; with `checkFiles` off, the default, file links are not
+  ## checked. A `?query` is not part of the path either way.
   for span in linkSpans(doc.blocks):
     let href = span.href
     if href.len == 0: continue
@@ -140,9 +150,15 @@ proc checkPageReferences*(doc: MarkdownDoc; source: ContentSource; ownRoutePath:
       continue
     if not span.isRelative: continue
     let hashIdx = href.find('#')
-    let routePart = if hashIdx >= 0: href[0 ..< hashIdx] else: href
+    let pathAndQuery = if hashIdx >= 0: href[0 ..< hashIdx] else: href
+    let queryIdx = pathAndQuery.find('?')
+    let routePart = if queryIdx >= 0: pathAndQuery[0 ..< queryIdx] else: pathAndQuery
     let fragPart = if hashIdx >= 0: href[hashIdx + 1 .. ^1] else: ""
-    if not isPageHref(routePart): continue
+    if not isPageHref(routePart):
+      if checkFiles and routePart.len > 0 and routePart notin contentFiles:
+        result.add ReferenceIssue(kind: riUnknownFile, sourcePath: source.path,
+          sourceLine: source.line, targetHref: routePart)
+      continue
     let resolvedRoute =
       if routePart in knownRoutes: routePart
       elif routePart in aliases and aliases[routePart] in knownRoutes: aliases[routePart]
@@ -270,6 +286,7 @@ proc makeContentPathResolver*(manifest: RouteManifest): proc(contentRelPath: str
       deriveRoutePath(section, slug)
 
 when not defined(js):
+  import std/os
   import ./plugin
   import ./openapi
   import ./api_reference_vm
@@ -364,6 +381,14 @@ when not defined(js):
     for route in contentPathToRoute.values:
       knownRoutes.incl route
 
+    ## Every file of the content directory, as the `/`-rooted path a
+    ## relative link to it resolves to (`markdown.normalizeRelativeLink`), so
+    ## a relative link to a file that is not there is reported
+    ## (`riUnknownFile`).
+    var contentFiles = initHashSet[string]()
+    for rel in walkDirRec(contentDir, relative = true):
+      contentFiles.incl "/" & rel.replace('\\', '/')
+
     var anchorsByRoute = initTable[string, HashSet[string]]()
     for b in bound:
       anchorsByRoute[b.route] = collectAnchors(b.doc.headingTree)
@@ -408,7 +433,8 @@ when not defined(js):
 
     for b in bound:
       result.add checkPageReferences(b.doc, b.source, b.route, knownRoutes,
-                                      anchorsByRoute, allAliases, symbolIndex)
+                                      anchorsByRoute, allAliases, symbolIndex,
+                                      contentFiles, checkFiles = true)
 
   proc validateContentGraph*(contentDir: string; manifest: RouteManifest;
                               includeDrafts: bool = false;
