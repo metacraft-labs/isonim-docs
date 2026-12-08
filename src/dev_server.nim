@@ -351,6 +351,10 @@ proc clientBundleJs(server: DevServer): string =
   ## governs, exactly like the SSG's `compileClientBundle`. A failed compile
   ## raises, which `handleRoute`'s asset path turns into a 500 rather than
   ## dropping the connection -- so a broken client entry is visible, not silent.
+  ## Unlike the static build's bundle, this one is a debug compile on
+  ## purpose: it is served only to the developer, whose stack traces name the
+  ## source files, and it is never published (see
+  ## specs/features/static-asset-pipeline.org, "The Client Bundle").
   if server.clientBundleCache.len > 0: return server.clientBundleCache
   let outJs = getTempDir() / "isonim-dev-app.js"
   let cmd = "nim js --hints:off -o:" & quoteShell(outJs) & " " & quoteShell(server.clientEntry)

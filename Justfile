@@ -71,6 +71,7 @@ docs-test-c:
     nim c -r tests/docs/test_server_search_vm.nim
     nim c -r tests/docs/test_csp_analytics.nim
     nim c -r tests/docs/test_script_policy.nim
+    nim c -r tests/docs/test_client_script.nim
     nim c -r --out:build/tests/test_static_route_compat --nimcache:build/nimcache/test_static_route_compat tests/docs/test_static_route_compat.nim
     nim c -r tests/docs/test_optional_config_hooks_are_noops_when_unset.nim
     nim c -r tests/docs/test_chrome_hooks_noop_when_unset.nim
@@ -156,6 +157,9 @@ docs-test-js: tailwind-bootstrap
     nim js -r tests/docs/test_section_labels.nim
     nim js -r tests/docs/test_breadcrumb_section_links.nim
     nim js -r tests/test_markdown_ast_compat.nim
+    # A C-target program, run here because it compiles a client entry with
+    # `nim js`, which needs tailwind-bootstrap (this recipe's dependency).
+    nim c -r tests/docs/test_client_bundle_has_no_source_paths.nim
 
 # Run the full dual-target docs test matrix.
 docs-test: docs-test-c docs-test-js

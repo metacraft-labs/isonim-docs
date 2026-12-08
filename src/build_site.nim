@@ -65,6 +65,22 @@ const bundledDefaultStylesheet = staticRead("../assets/style.css")
   ## deliverable 1). Single source of truth: it IS `assets/style.css`,
   ## so the fallback can never drift from the framework's real stylesheet.
 
+const publishedClientBundleFlags* =
+  "--stackTrace:off --lineTrace:off --excessiveStackTrace:off"
+  ## The `nim js` switches of the client bundle a static build publishes.
+  ## A debug compile (Nim's default) keeps a frame record per procedure
+  ## naming its source file by absolute path, which would publish the build
+  ## machine's directory layout; the frames also make the bundle about half
+  ## as large again. These three switches remove exactly that and nothing
+  ## else: unlike `-d:release` they change no `when defined(release)`
+  ## branch, so the published client runs the code its tests ran. They are
+  ## passed on the command line, which Nim applies after every
+  ## `config.nims`, so a site's configuration cannot turn the traces back
+  ## on. The development server keeps the debug bundle: it is served only
+  ## to the developer.
+  ## See specs/features/static-asset-pipeline.org, "The Client Bundle".
+  ## Nim's switches: https://nim-lang.org/docs/nimc.html
+
 proc compileClientBundle(outDir, clientEntry: string) =
   ## M1 (client-JS bundle): compile the consumer's `nim js` mount entry
   ## (`clientEntry`, e.g. `src/main.nim`) to `outDir/assets/app.js` so the
@@ -77,12 +93,18 @@ proc compileClientBundle(outDir, clientEntry: string) =
   ## the framework/isonim `--path`s) governs the `nim js` compile just like
   ## the `nim c` build that invoked this. A non-zero exit aborts the build --
   ## a broken client entry is a real build failure, never silently shipped.
+  ##
+  ## The bundle is published, so it is compiled without stack traces, line
+  ## traces or full-path traces (`publishedClientBundleFlags`): a debug
+  ## compile records the absolute path of every source file in the bundle.
+  ## See specs/features/static-asset-pipeline.org, "The Client Bundle".
   createDir(outDir / "assets")
   let appJs = outDir / "assets" / "app.js"
   let skipParent =
     if fileExists(clientEntry.parentDir / "config.nims"): "--skipParentCfg "
     else: ""
-  let cmd = "nim js " & skipParent & "--hints:off -o:" & quoteShell(appJs) & " " & quoteShell(clientEntry)
+  let cmd = "nim js " & skipParent & publishedClientBundleFlags &
+    " --hints:off -o:" & quoteShell(appJs) & " " & quoteShell(clientEntry)
   info "ssg_client_bundle_compiling", entry = clientEntry, output = appJs
   let code = execShellCmd(cmd)
   doAssert code == 0,
