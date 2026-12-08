@@ -318,6 +318,9 @@ proc buildSite*(outDir = "public"; contentDir = "tests/fixtures/mini-site";
   ## The typed not-found page is written as `404.html` (`notFoundFileName`)
   ## at the root of `outDir`, unless `publicDir` supplies one; it is not a
   ## route and is not counted.
+  ## Every file of `contentDir` that a published page links to by a relative
+  ## link is copied to the path the rendered link names
+  ## (`references.linkedContentFiles`); no other content file is.
   ## M11 deliverable 1: resolve the config through every `onConfig` hook
   ## ONCE, at the start of the build, so every downstream artifact
   ## (rendered pages, sitemap, robots) sees the same plugin-adjusted
@@ -393,10 +396,12 @@ proc buildSite*(outDir = "public"; contentDir = "tests/fixtures/mini-site";
   ## counted, listed in the sitemap or indexed for search. A `404.html` the
   ## site supplies through `publicDir` is kept, and so is the absence of one
   ## when a route of the manifest matches every path (no not-found page).
+  ## `renderNotFoundPage` logs no missed-route warning: rendering this page is
+  ## deliberate, and a warning on every build would hide the real misses.
   var notFoundHtml = ""
   if not fileExists(stage / notFoundFileName):
-    let (nfStatus, nfHtml) = renderRoute(notFoundProbePath, contentDir, manifest, cfg,
-                                         host = host, strictRenderErrors = true)
+    let (nfStatus, nfHtml) = renderNotFoundPage(contentDir, manifest, cfg,
+                                                host = host, strictRenderErrors = true)
     if nfStatus == 404:
       notFoundHtml = nfHtml
       usedClasses.incl extractUsedClasses(nfHtml)
@@ -467,6 +472,19 @@ proc buildSite*(outDir = "public"; contentDir = "tests/fixtures/mini-site";
     let finalNotFound = finalizePage(notFoundHtml)
     siteFiles.add SiteFile(path: notFoundFileName, content: finalNotFound)
     info "ssg_not_found_page_written", path = outDir / notFoundFileName, bytes = finalNotFound.len
+  ## The content files the published pages link to (a download, a diagram),
+  ## copied byte for byte to the path each rendered link names: a relative
+  ## link resolves to a path from the content root, which is the same path
+  ## below the output root, and the base-path pass prefixes the link and not
+  ## the file. They are not hashed, because the link names them by their own
+  ## name. A content file no published page links is not copied. A copy and
+  ## a page of the same path are an `ExportError`, as two pages are; a file
+  ## `publicDir` supplied at the same path is replaced. See "Relative Links"
+  ## in specs/features/cross-link-resolution-system.org.
+  for rel in linkedContentFiles(contentDir, manifest, host):
+    let content = readFile(contentDir / rel)
+    siteFiles.add SiteFile(path: rel, content: content)
+    info "ssg_content_file_copied", path = outDir / rel, bytes = content.len
   let report = writeSiteTree(stage, sitePages, siteFiles)
   commitStaging(staging, outDir)
   committed = true

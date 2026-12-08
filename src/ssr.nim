@@ -47,10 +47,10 @@ const unmatchableVersionPath = "/\x00unknown-version"
 const notFoundProbePath* = "/\x00not-found"
   ## A path no real content route can match (for the same reason as
   ## `unmatchableVersionPath`), which `renderRoute` answers with the
-  ## manifest's typed not-found page: `buildSite` renders it to write
-  ## `404.html`. A manifest with a pattern that matches any path (a
-  ## parameter route) has no not-found page, and rendering this path then
-  ## gives that route's page instead.
+  ## manifest's typed not-found page; `renderNotFoundPage` renders it, and
+  ## `buildSite` writes the result as `404.html`. A manifest with a pattern
+  ## that matches any path (a parameter route) has no not-found page, and
+  ## rendering this path then gives that route's page instead.
 
 proc htmlOpenTag(htmlLang: string): string =
   ## The document `<html>` open tag, carrying `lang="xx"` when i18n resolved a
@@ -58,14 +58,15 @@ proc htmlOpenTag(htmlLang: string): string =
   ## un-internationalized page is byte-for-byte unchanged.
   if htmlLang.len > 0: "<html lang=\"" & htmlLang & "\">" else: "<html>"
 
-proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
-                   manifest: RouteManifest = buildManifestFromContent(contentDir);
-                   cfg: DocsConfig = docsConfig();
-                   versions: VersionCatalog = VersionCatalog();
-                   locales: LocaleCatalog = LocaleCatalog();
-                   translations: TranslationTable = TranslationTable();
-                   host: PluginHost = PluginHost(); strictRenderErrors: bool = false):
+proc renderPath(path: string; contentDir: string; manifest: RouteManifest;
+                cfg: DocsConfig; versions: VersionCatalog; locales: LocaleCatalog;
+                translations: TranslationTable; host: PluginHost;
+                strictRenderErrors: bool; logNotFound: bool):
     tuple[status: int, html: string] =
+  ## The one render path behind `renderRoute` and `renderNotFoundPage`, which
+  ## differ only in `logNotFound`: whether a path no route matches logs the
+  ## `docs_route_not_found` warning. The rest of this comment is the contract
+  ## both share.
   ## Renders `path` to `(status, html)` against `manifest`: a matched
   ## entry loads its own bound content file (`RouteMeta.contentPath`)
   ## and renders through the real rendering shell; an unmatched path
@@ -166,7 +167,12 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
   let loadEntry = proc(contentPath: string): ContentEntry = loadContentEntry(effContentDir, contentPath)
   let aliasEntries = buildAliasRouteEntries(effManifest, loadEntry)
   let entry = matchRoute(withAliasRedirects(effManifest, aliasEntries), matchTarget).entry
-  if entry.status == rsNotFound:
+  ## A request for a path no route matches is logged as a warning, so the
+  ## requests a site cannot serve can be found in its log. A deliberate render
+  ## of the not-found page (`renderNotFoundPage`) is not such a request and is
+  ## not logged: see "The Not-Found Page of a Static Build" in
+  ## specs/features/error-handling-and-fallback-ui.org.
+  if entry.status == rsNotFound and logNotFound:
     warn "docs_route_not_found", path = path
   if entry.status == rsRedirect:
     info "docs_route_redirected", path = path, target = entry.redirectTo
@@ -371,3 +377,34 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
     error "docs_render_error", path = path, contentPath = entry.meta.contentPath,
       error = e.msg
     result = (500, renderToString(fallbackHtml))
+
+proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
+                   manifest: RouteManifest = buildManifestFromContent(contentDir);
+                   cfg: DocsConfig = docsConfig();
+                   versions: VersionCatalog = VersionCatalog();
+                   locales: LocaleCatalog = LocaleCatalog();
+                   translations: TranslationTable = TranslationTable();
+                   host: PluginHost = PluginHost(); strictRenderErrors: bool = false):
+    tuple[status: int, html: string] =
+  ## Renders the requested `path` to `(status, html)` against `manifest`,
+  ## exactly as `renderPath` documents. A path no route matches renders the
+  ## manifest's typed not-found page with status 404 and logs the warning
+  ## event `docs_route_not_found` with the path.
+  renderPath(path, contentDir, manifest, cfg, versions, locales, translations,
+             host, strictRenderErrors, logNotFound = true)
+
+proc renderNotFoundPage*(contentDir: string = "tests/fixtures/mini-site";
+                         manifest: RouteManifest = buildManifestFromContent(contentDir);
+                         cfg: DocsConfig = docsConfig();
+                         host: PluginHost = PluginHost(); strictRenderErrors: bool = false):
+    tuple[status: int, html: string] =
+  ## Renders the manifest's typed not-found page on purpose, as `buildSite`
+  ## does to write `404.html`: `renderRoute` of `notFoundProbePath`, through
+  ## every one of its steps, except that it logs no `docs_route_not_found`
+  ## warning, because no reader asked for a missing page. The status is 404;
+  ## a manifest with a pattern that matches any path has no not-found page,
+  ## and the result is then that route's page with its own status, which a
+  ## caller must check.
+  renderPath(notFoundProbePath, contentDir, manifest, cfg, VersionCatalog(),
+             LocaleCatalog(), TranslationTable(), host, strictRenderErrors,
+             logNotFound = false)

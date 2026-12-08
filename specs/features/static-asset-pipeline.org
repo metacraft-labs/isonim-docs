@@ -20,3 +20,15 @@ An automated processing pipeline that handles the bundling, minification, optimi
 - [ ] Optimizes standard image formats (PNG, JPEG) and generates modern WebP alternatives
 - [ ] Copies static files from a designated public/ directory verbatim into the final build output root
 - [ ] Emits a manifest JSON file mapping original asset names to their hashed output filenames
+- [ ] Copies each content-directory file that a published page links to into the output, unhashed, at the path the link names
+
+* Files Linked From Content
+
+A page may link a file that sits beside it in the content directory, such as
+a download or a diagram (=[the sample](./sample.zip)=). Such a file is not an
+asset of the framework: the author names it, and the rendered link carries
+its own name. The build copies it byte for byte to the path the link
+resolves to, without a content hash and without an entry in the asset
+manifest, and copies no content file that no published page links. The
+rules, and how the link is resolved, are in =cross-link-resolution-system.org=,
+"Relative Links".

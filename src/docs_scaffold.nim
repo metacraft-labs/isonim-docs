@@ -36,7 +36,7 @@ export dev_server
 # exactly as the build writes it, through this one module. A site cannot always
 # import the framework's `ssr` by name: Nim resolves `import ssr` through the
 # search path, so a site with a module of its own called `ssr` gets that one.
-export ssr.renderRoute, ssr.notFoundProbePath
+export ssr.renderRoute, ssr.renderNotFoundPage, ssr.notFoundProbePath
 export config.DocsConfig, config.docsConfig
 export routes.RouteManifest, routes.buildManifestFromContent
 export version_vm.VersionCatalog, i18n_vm.LocaleCatalog, i18n_vm.TranslationTable
