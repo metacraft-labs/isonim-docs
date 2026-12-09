@@ -137,12 +137,20 @@ proc renderSidebarSection[R, E](r: R; section: NavSection): E =
     r.appendChild(sectionEl, childrenEl)
   sectionEl
 
-proc renderSidebar[R, E](r: R; sidebar: SidebarViewModel): E =
+type
+  SidebarExtras*[E] = proc(sidebar: E) {.closure.}
+    ## Appends the optional block at the bottom of the sidebar `<nav>` (the
+    ## tree counterpart of `renderSidebarHtml`'s `extrasHtml`, built by
+    ## `shell.sidebarExtrasOf`); nil for none.
+
+proc renderSidebar[R, E](r: R; sidebar: SidebarViewModel;
+                         extras: SidebarExtras[E] = nil): E =
   let nav = r.createElement("nav")
   r.setAttribute(nav, "class", sidebarNavClass)
   r.setAttribute(nav, "aria-label", "sidebar")
   for section in sidebar.sections:
     r.appendChild(nav, renderSidebarSection[R, E](r, section))
+  if extras != nil: extras(nav)
   nav
 
 proc renderNavDrawerToggle[R, E](r: R): E =
@@ -205,7 +213,8 @@ proc renderAdjacent*[R, E](r: R; previous, next: AdjacentPage): E =
     r.appendChild(nav, a)
   nav
 
-proc renderNavigation*[R, E](r: R; vm: NavigationViewModel): E =
+proc renderNavigation*[R, E](r: R; vm: NavigationViewModel;
+                             sidebarExtras: SidebarExtras[E] = nil): E =
   ## The full nav region: the <768px hamburger toggle, then the
   ## breadcrumb/sidebar/TOC landmarks (in reading order) inside a
   ## `.docs-nav-drawer-body` wrapper -- the one element
@@ -216,7 +225,9 @@ proc renderNavigation*[R, E](r: R; vm: NavigationViewModel): E =
   ## is deliberately NOT part of this region -- each page frame renders it via
   ## `renderAdjacent` as a sibling after `.docs-main` (bottom of the content),
   ## so it reads at the end of the article, not above its H1, and is never
-  ## trapped in the mobile drawer.
+  ## trapped in the mobile drawer. `sidebarExtras` appends the optional
+  ## block at the bottom of the sidebar, as `renderNavigationHtml`'s
+  ## `sidebarExtrasHtml` does; nil (the default) appends nothing.
   let container = r.createElement("div")
   r.setAttribute(container, "class", navRegionClass)
   r.appendChild(container, renderNavDrawerToggle[R, E](r))
@@ -225,7 +236,7 @@ proc renderNavigation*[R, E](r: R; vm: NavigationViewModel): E =
   r.setAttribute(body, "id", navDrawerBodyId)
   r.setAttribute(body, "data-open", "false")
   r.appendChild(body, renderBreadcrumbs[R, E](r, vm.breadcrumbs))
-  r.appendChild(body, renderSidebar[R, E](r, vm.sidebar))
+  r.appendChild(body, renderSidebar[R, E](r, vm.sidebar, sidebarExtras))
   r.appendChild(body, renderToc[R, E](r, vm.toc))
   r.appendChild(container, body)
   container
@@ -287,9 +298,8 @@ proc renderSidebarHtml*(sidebar: SidebarViewModel; extrasHtml = ""): string =
   ## `extrasHtml` (metacraft-theme-parity M1, Gap C) is an OPTIONAL pre-rendered
   ## HTML slot appended at the BOTTOM of `.docs-nav-sidebar` -- the social links
   ## + pill theme toggle (`shell.renderSidebarExtrasHtml`). Empty by default
-  ## (the framework default), so the sidebar is byte-for-byte pre-M1. SSR-string
-  ## only, like `shell.renderDocsFooterHtml`'s `footerHtml`: it is raw
-  ## site-config HTML with no generic-renderer node representation.
+  ## (the framework default), so the sidebar is byte-for-byte pre-M1. The tree
+  ## renderers append the same block through `renderSidebar`'s `extras`.
   result = "<nav class=\"" & sidebarNavClass & "\" aria-label=\"sidebar\">"
   for section in sidebar.sections:
     result.add renderSidebarSectionHtml(section)

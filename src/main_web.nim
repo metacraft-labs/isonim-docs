@@ -228,28 +228,23 @@ proc localStorageSetItem(key, value: cstring) {.importcpp:
 proc prefersDarkColorScheme(): bool {.importcpp:
   "(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches === true)".}
 
+proc findAllElementsByClass(root: Node; cls: cstring): seq[Element]
+
 proc wireThemeToggle[R](r: R; frame: Node) =
-  ## Finds the theme toggle `<button>` at the same structural path
-  ## `components/shell.renderSiteFrame`/`components/markdown_page.
-  ## renderMarkdownPage` always build it at (frame -> [skip link, header]
-  ## -> header -> [title h1, search box, toggle button]) -- the same
-  ## structural-traversal idiom `wireSearchInteractivity` above already
-  ## uses. Recomputes the real
+  ## Finds the theme toggle `<button>` by its class (`themeToggleClass`):
+  ## it sits in the header, after the optional logo, title and header links,
+  ## or in the sidebar when `DocsConfig.sidebarThemeToggle` moves it there
+  ## (`components/shell.renderDocsHeader`), so no fixed position finds it on
+  ## every page. Recomputes the real
   ## initial theme via the exact same `theme_vm.resolveInitialTheme`
   ## precedence the SSR bootstrap script's hand-written JS restates, then
   ## applies it (idempotent with whatever the bootstrap script already
   ## set on `document.documentElement`) and wires a click to flip it,
   ## persist it, and re-sync the button's own `data-theme`/`aria-pressed`/
   ## `aria-label` attributes.
-  let headerNode = frame.firstChild.nextSibling ## skip link is frame's real first child
-  if headerNode.isNodeNil: return
-  let titleNode = headerNode.firstChild
-  if titleNode.isNodeNil: return
-  let searchBoxNode = titleNode.nextSibling
-  if searchBoxNode.isNodeNil: return
-  let toggleNode = searchBoxNode.nextSibling
-  if toggleNode.isNodeNil: return
-  let toggleEl = Element(toggleNode)
+  let toggles = findAllElementsByClass(frame, cstring(themeToggleClass))
+  if toggles.len == 0: return
+  let toggleEl = toggles[0]
   let docEl = documentElement(document)
 
   var vm = newThemeViewModel($localStorageGetItem(cstring(themeStorageKey)), prefersDarkColorScheme())
@@ -553,16 +548,14 @@ proc wireNavDrawer[R](r: R; frame: Node) =
 proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex;
                                 sectionLabels: Table[string, string];
                                 basePath: string) =
-  ## Finds the search box's own `<input>`/results-wrapper inside `frame`
-  ## by the exact same structural path `components/shell.renderSiteFrame`
-  ## / `components/markdown_page.renderMarkdownPage` always build it at
-  ## (header -> [title h1, search box] -> search box -> [input, results
-  ## wrapper]) -- the same structural-traversal idiom this module's own
-  ## test suite (`test_routes_browser_mount.nim`) already uses to find
-  ## mounted nodes, rather than `getElementById` (real browsers key that
-  ## off a live document-wide id index; nothing here needs one, and it
-  ## wouldn't help before `frame` is even inserted into the document
-  ## anyway). Wires real keystroke-driven search against `index` (the
+  ## Finds the search box (`searchRegionClass`) inside `frame` by its
+  ## class -- the header's optional logo and title come before it
+  ## (`components/shell.renderDocsHeader`), so its position varies -- and
+  ## takes its `<input>` and results wrapper (its first two children),
+  ## rather than `getElementById` (real browsers key that off a live
+  ## document-wide id index; nothing here needs one, and it wouldn't help
+  ## before `frame` is even inserted into the document anyway). Wires real
+  ## keystroke-driven search against `index` (the
   ## real, compile-time-embedded content graph's own search index, built
   ## the exact same way `ssr.renderRoute`'s SSR bootstrap payload is) --
   ## re-rendering only the results wrapper in place
@@ -572,13 +565,9 @@ proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex;
   ## result links get it like every link of the frame
   ## (`client_base_path.applyBasePathToTree`) and Enter opens
   ## `base_path.pageUrl`, the page's address under it.
-  let headerNode = frame.firstChild.nextSibling ## skip link is frame's real first child
-  if headerNode.isNodeNil: return
-  let titleNode = headerNode.firstChild
-  if titleNode.isNodeNil: return
-  let searchBoxNode = titleNode.nextSibling
-  if searchBoxNode.isNodeNil: return
-  let inputNode = searchBoxNode.firstChild
+  let searchBoxes = findAllElementsByClass(frame, cstring(searchRegionClass))
+  if searchBoxes.len == 0: return
+  let inputNode = Node(searchBoxes[0]).firstChild
   if inputNode.isNodeNil: return
   let resultsWrapperNode = inputNode.nextSibling
   if resultsWrapperNode.isNodeNil: return
@@ -873,8 +862,16 @@ proc wireApiActiveEndpoint[R](r: R; frame: Node) =
         setAttribute(link, "data-active", cstring(if isActive: "true" else: "false"))
     observeApiSectionVisible(section, onVisible)
 
+proc searchIndexUrlIn(root: Node): string =
+  ## The search-index URL the overlay under `root` names
+  ## (`searchIndexUrlAttr`), or "" when there is no overlay. On a page the
+  ## server rendered this is the content-hashed index the build wrote.
+  let overlays = findAllElementsByClass(root, cstring(searchOverlayClass))
+  if overlays.len == 0: return ""
+  $attrOrEmpty(overlays[0], cstring(searchIndexUrlAttr))
+
 proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
-                       cfg: DocsConfig): Node =
+                       cfg: DocsConfig; searchIndexUrl = ""): Node =
   ## Shared body for `createRouteApp` (fresh `WebRenderer` build) and
   ## `hydrateRouteApp` (M4 corrective deliverable 1: reuses the
   ## SSR-rendered DOM via `HydratingRenderer`) -- mounts `path` through
@@ -899,8 +896,14 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
   ## `DocsConfig` explicitly.
   ## A site mounted under a host with a base path marks the host's links in
   ## `footerHtml`, as `ssr.renderRoute` does, so the base-path pass below
-  ## keeps their URLs (`config.withHostLinksMarked`).
+  ## keeps their URLs (`config.withHostLinksMarked`). Every page kind gets
+  ## the optional chrome (`siteLogo`, `logoHref`, `footerHtml`,
+  ## `chromeOf(cfg)`) `ssr.renderRoute` renders, so the tree has the server's
+  ## elements and hydration leaves none of them behind.
+  ## `searchIndexUrl` is the published index URL (`searchIndexUrlIn` of the
+  ## page the client hydrated); "" keeps the renderers' placeholder.
   let cfg = withHostLinksMarked(cfg)
+  let chrome = chromeOf(cfg)
   let aliasEntries = buildAliasRouteEntries(manifest, loadEmbeddedContentEntry)
   let entry = matchRoute(withAliasRedirects(manifest, aliasEntries), path).entry
   if entry.pageKind == pkMarkdown:
@@ -917,7 +920,7 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     let minimal = contentEntry.front.layout == "minimal"
     result = renderMarkdownPage[R, Node](r, title, doc.blocks, navigation,
       serverSearch = cfg.search, siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, minimal = minimal,
-      hostLinks = marksHostLinks(cfg))
+      hostLinks = marksHostLinks(cfg), footerHtml = cfg.footerHtml, chrome = chrome)
   elif entry.pageKind == pkSymbolReference:
     ## M8 deliverable 1: the JS mount counterpart to `ssr.renderRoute`'s
     ## `pkSymbolReference` branch, kept in lock-step -- ingest the
@@ -931,7 +934,8 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
       sectionLabels = cfg.sectionLabels)
     result = renderSymbolReferencePage[R, Node](r, title, symVm, navigation,
-      serverSearch = cfg.search)
+      serverSearch = cfg.search, siteLogo = cfg.siteLogo, logoHref = cfg.logoHref,
+      footerHtml = cfg.footerHtml, chrome = chrome)
   elif entry.pageKind == pkApiReference:
     ## M7 deliverable 2: the JS mount counterpart to `ssr.renderRoute`'s
     ## `pkApiReference` branch, kept in lock-step -- ingest the
@@ -945,7 +949,8 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
       sectionLabels = cfg.sectionLabels)
     result = renderApiReferencePage[R, Node](r, title, apiVm, navigation,
-      serverSearch = cfg.search)
+      serverSearch = cfg.search, siteLogo = cfg.siteLogo, logoHref = cfg.logoHref,
+      footerHtml = cfg.footerHtml, chrome = chrome)
   else:
     ## M6 deliverable 2: the 404 (and redirect) page RETAINS the site
     ## navigation, so build it from the whole content graph for every page
@@ -965,6 +970,14 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
   ## too: hydration writes the client's attribute values over the SSR ones.
   let base = normalizeBasePath(cfg.basePath)
   applyBasePathToTree(result, base)
+  ## The renderers name the placeholder index (`defaultSearchIndexUrl`); the
+  ## build wrote it under a content-hashed name the client cannot compute,
+  ## so the overlay gets the URL the server named, which already carries the
+  ## base path. See "Hydration Keeps the Server's URLs" in
+  ## specs/features/isomorphic-rendering-engine.org.
+  if searchIndexUrl.len > 0:
+    for overlay in findAllElementsByClass(result, cstring(searchOverlayClass)):
+      setAttribute(overlay, cstring(searchIndexUrlAttr), cstring(searchIndexUrl))
   ## Result badges follow the mounted config's section labels, as the
   ## sidebar does (`search_view.searchBadgeLabel`).
   wireSearchInteractivity(r, result, buildSearchIndex(manifest, loadEmbeddedContentEntry),
@@ -1041,6 +1054,10 @@ var softNavScrollPositions = initTable[string, tuple[x, y: int]]()
   ## Module-scope (page-lifetime) state: a real browser only ever
   ## hydrates one page per load, so this never needs to be reset or
   ## scoped to a particular mount.
+var publishedSearchIndexUrl = ""
+  ## The search-index URL the page the client hydrated named
+  ## (`searchIndexUrlIn`), given to every overlay the client renders
+  ## afterwards; "" when that page had no overlay. Page-lifetime state too.
 
 proc isInSiteHref(href: string): bool =
   ## An absolute in-site path: leading "/" but not "//" (that's
@@ -1221,7 +1238,7 @@ proc swapRouteContent(rootEl: Element; manifest: RouteManifest; cfg: DocsConfig;
   showLoadingIndicator(rootEl)
   let r = WebRenderer()
   r.clearChildren(rootEl)
-  let built = buildRouteApp(r, path, manifest, cfg)
+  let built = buildRouteApp(r, path, manifest, cfg, publishedSearchIndexUrl)
   r.appendChild(rootEl, built)
   softNavCurrentPath = path
   wireSoftNav(rootEl, manifest, cfg)
@@ -1296,11 +1313,14 @@ proc hydrateRouteApp*(rootEl: Element; path: string;
   ## under `cfg.basePath` that is `<base>/<route>/`, and the base path comes
   ## off before the route is resolved. A path outside the base path is
   ## taken as the route itself.
+  ## The published index URL is read before hydration writes the client's
+  ## attribute values over the server's.
   let route = normalizeRoutePath(stripBasePath(path, normalizeBasePath(cfg.basePath)))
+  publishedSearchIndexUrl = searchIndexUrlIn(Node(rootEl))
   let r = newHydratingRenderer(rootEl)
   var built: Node
   createRoot proc(dispose: proc()) =
-    built = buildRouteApp(r, route, manifest, cfg)
+    built = buildRouteApp(r, route, manifest, cfg, publishedSearchIndexUrl)
   discard dom_api.appendChild(Node(rootEl), built)
   softNavCurrentPath = route
   wireSoftNav(rootEl, manifest, cfg)

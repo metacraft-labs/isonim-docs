@@ -18,6 +18,7 @@ import isonim/dsl/ui
 import isonim/ssr/escape
 import ../core/routes
 import ../core/shell_vm
+import ../core/navigation_vm
 import ../core/search_vm
 import ../core/theme_vm
 import ../core/config
@@ -237,11 +238,176 @@ proc renderDocsFooterHtml*(footerHtml = ""): string =
   ## M3 (Gap F) OPTIONAL hook: empty by the framework default -- byte-for-byte
   ## the pre-M3 empty `<footer>` -- and, when a consumer sets it, its raw HTML
   ## is emitted VERBATIM inside the footer (trusted site config, not user
-  ## content). SSR-string-only by design: arbitrary HTML has no generic
-  ## renderer-backend node representation, so the tree/mock path renders the
-  ## unchanged empty footer.
+  ## content). The tree renderers parse the same HTML into the footer
+  ## (`renderDocsFooter`).
   "<footer id=\"" & regionId(prFooter) & "\" class=\"" & footerClass & "\">" &
     footerHtml & "</footer>"
+
+# --- The optional chrome on the tree renderers ------------------------------
+#
+# The generic (`[R, E]`) counterparts of the SSR-string chrome above, element
+# for element and attribute for attribute. The SPA client renders and hydrates
+# pages through them, so a page it renders has the elements and the URLs the
+# server rendered: an element only the server rendered would stay beside the
+# client's in a hydrated page, out of place (see "Hydration Keeps the Server's
+# URLs" in specs/features/isomorphic-rendering-engine.org). A default
+# `DocsChrome()` with no logo and no footer HTML renders the bare frame: the
+# title, the search box and the theme toggle in the header, and an empty
+# footer.
+
+proc markHostLink[R, A](r: R; a: A; hostLinks: bool) =
+  ## Marks `a` as a host link (`base_path.hostLinkAttr`) when `hostLinks`,
+  ## as `hostLinkMarker` does in the HTML.
+  if hostLinks: r.setAttribute(a, hostLinkAttr, "")
+
+proc renderLinkWithIcon[R, E](r: R; cls, iconCls: string;
+                              link: tuple[label, href, icon: string];
+                              newTab = false): E =
+  ## An `<a class=cls href>` holding the optional icon `<img>` and the label
+  ## `<span>`: one sidebar link or need-help link. `newTab` opens it in a new
+  ## tab (`target="_blank" rel="noopener"`), as the sidebar links do.
+  let a = r.createElement("a")
+  r.setAttribute(a, "class", cls)
+  r.setAttribute(a, "href", link.href)
+  if newTab:
+    r.setAttribute(a, "target", "_blank")
+    r.setAttribute(a, "rel", "noopener")
+  if link.icon.len > 0:
+    let img = r.createElement("img")
+    r.setAttribute(img, "class", iconCls)
+    r.setAttribute(img, "src", link.icon)
+    r.setAttribute(img, "alt", "")
+    r.appendChild(a, img)
+  let span = r.createElement("span")
+  r.appendChild(span, r.createTextNode(link.label))
+  r.appendChild(a, span)
+  a
+
+proc renderDocsHeader*[R, E](r: R; pageTitle: string; search: SearchViewModel;
+                             theme: ThemeViewModel; siteLogo = ""; logoHref = "";
+                             chrome = DocsChrome()): E =
+  ## Tree counterpart of `renderDocsHeaderHtml`: the optional logo (in its
+  ## link when `logoHref` is set), the title `<h1>` unless
+  ## `chrome.pageTitleInContent`, the search box, the optional header links
+  ## and the theme toggle unless `chrome.sidebarThemeToggle`.
+  let header = r.createElement("header")
+  r.setAttribute(header, "id", regionId(prHeader))
+  r.setAttribute(header, "class", headerClass)
+  ## Each element is created before its children and appended after them,
+  ## in document order: the hydrating renderer adopts the server's elements
+  ## in that order (`hydrating_renderer.HydratingRenderer`).
+  proc logoImg(): auto =
+    let img = r.createElement("img")
+    r.setAttribute(img, "class", logoClass)
+    r.setAttribute(img, "src", siteLogo)
+    r.setAttribute(img, "alt", pageTitle)
+    img
+  if siteLogo.len > 0:
+    if logoHref.len > 0:
+      let a = r.createElement("a")
+      r.setAttribute(a, "class", logoLinkClass)
+      r.setAttribute(a, "href", logoHref)
+      markHostLink(r, a, chrome.hostLinks)
+      r.appendChild(a, logoImg())
+      r.appendChild(header, a)
+    else:
+      r.appendChild(header, logoImg())
+  if not chrome.pageTitleInContent:
+    let h1 = r.createElement("h1")
+    r.setAttribute(h1, "class", titleClass)
+    r.appendChild(h1, r.createTextNode(pageTitle))
+    r.appendChild(header, h1)
+  r.appendChild(header, renderSearchBox[R, E](r, search))
+  if chrome.headerLinks.len > 0:
+    let nav = r.createElement("nav")
+    r.setAttribute(nav, "class", headerNavClass)
+    for link in chrome.headerLinks:
+      let a = r.createElement("a")
+      r.setAttribute(a, "class", headerNavBtnClass)
+      r.setAttribute(a, "href", link.href)
+      markHostLink(r, a, chrome.hostLinks)
+      r.appendChild(a, r.createTextNode(link.label))
+      r.appendChild(nav, a)
+    r.appendChild(header, nav)
+  if not chrome.sidebarThemeToggle:
+    r.appendChild(header, renderThemeToggle[R, E](r, theme))
+  header
+
+proc sidebarExtrasOf*[R, E](r: R; chrome: DocsChrome; theme: ThemeViewModel): SidebarExtras[E] =
+  ## Tree counterpart of `renderSidebarExtrasHtml`, in the form
+  ## `navigation_view.renderNavigation` takes: nil when the sidebar has no
+  ## extras (no `sidebarLinks`, no `sidebarThemeToggle`), else a proc that
+  ## appends the extras block to the sidebar `<nav>`.
+  if chrome.sidebarLinks.len == 0 and not chrome.sidebarThemeToggle: return nil
+  result = proc(sidebar: E) =
+    let extras = r.createElement("div")
+    r.setAttribute(extras, "class", sidebarExtrasClass)
+    for link in chrome.sidebarLinks:
+      r.appendChild(extras, renderLinkWithIcon[R, E](r, sidebarLinkClass,
+        sidebarLinkIconClass, link, newTab = true))
+    if chrome.sidebarThemeToggle:
+      let wrap = r.createElement("div")
+      r.setAttribute(wrap, "class", themeSwitchWrapClass)
+      r.appendChild(wrap, renderThemeToggle[R, E](r, theme))
+      r.appendChild(extras, wrap)
+    r.appendChild(sidebar, extras)
+
+proc renderDocsNav*[R, E](r: R; navigation: NavigationViewModel; chrome: DocsChrome;
+                          theme: ThemeViewModel): E =
+  ## The nav region (`<nav id=... class=docs-nav>`) holding the navigation,
+  ## with the sidebar extras of `chrome`, as every page frame's HTML has it.
+  let navEl = r.createElement("nav")
+  r.setAttribute(navEl, "id", regionId(prNav))
+  r.setAttribute(navEl, "class", navClass)
+  r.appendChild(navEl, renderNavigation[R, E](r, navigation,
+    sidebarExtrasOf[R, E](r, chrome, theme)))
+  navEl
+
+proc appendContentTitle*[R, E](r: R; mainEl: E; pageTitle: string; chrome: DocsChrome) =
+  ## Tree counterpart of `renderContentTitleHtml`, appended to `mainEl`:
+  ## nothing unless `chrome.pageTitleInContent`.
+  if not chrome.pageTitleInContent: return
+  let h1 = r.createElement("h1")
+  r.setAttribute(h1, "class", contentTitleClass)
+  r.appendChild(h1, r.createTextNode(pageTitle))
+  r.appendChild(mainEl, h1)
+  if chrome.showLastUpdated and chrome.lastUpdated.len > 0:
+    let meta = r.createElement("div")
+    r.setAttribute(meta, "class", contentMetaClass)
+    let label = r.createElement("span")
+    r.appendChild(label, r.createTextNode("Last updated"))
+    r.appendChild(meta, label)
+    r.appendChild(meta, r.createTextNode(" "))
+    let date = r.createElement("span")
+    r.appendChild(date, r.createTextNode(chrome.lastUpdated))
+    r.appendChild(meta, date)
+    r.appendChild(mainEl, meta)
+
+proc appendNeedHelp*[R, E](r: R; frame: E; chrome: DocsChrome) =
+  ## Tree counterpart of `renderNeedHelpHtml`, appended to `frame`: nothing
+  ## when neither a heading nor a link is configured.
+  if chrome.needHelp.heading.len == 0 and chrome.needHelp.links.len == 0: return
+  let section = r.createElement("section")
+  r.setAttribute(section, "class", needHelpClass)
+  if chrome.needHelp.heading.len > 0:
+    let heading = r.createElement("div")
+    r.setAttribute(heading, "class", needHelpHeadingClass)
+    r.appendChild(heading, r.createTextNode(chrome.needHelp.heading))
+    r.appendChild(section, heading)
+  for link in chrome.needHelp.links:
+    r.appendChild(section, renderLinkWithIcon[R, E](r, needHelpLinkClass,
+      needHelpLinkIconClass, link))
+  r.appendChild(frame, section)
+
+proc renderDocsFooter*[R, E](r: R; footerHtml = ""): E =
+  ## Tree counterpart of `renderDocsFooterHtml`: the footer, holding
+  ## `footerHtml` (trusted site configuration) parsed as HTML.
+  let footerEl = r.createElement("footer")
+  r.setAttribute(footerEl, "id", regionId(prFooter))
+  r.setAttribute(footerEl, "class", footerClass)
+  if footerHtml.len > 0:
+    r.setInnerHtml(footerEl, footerHtml)
+  footerEl
 
 proc renderSkipLink*[R, E](r: R): E =
   ## M2 deliverable 4: a "skip to content" link, rendered as the site
@@ -333,27 +499,15 @@ proc renderSiteFrame*[R, E](r: R; vm: SiteShellViewModel): E =
   r.setAttribute(frame, "class", frameClass)
   r.appendChild(frame, renderSkipLink[R, E](r))
 
-  let header = r.createElement("header")
-  r.setAttribute(header, "id", regionId(prHeader))
-  r.setAttribute(header, "class", headerClass)
-  let h1 = r.createElement("h1")
-  r.setAttribute(h1, "class", titleClass)
-  r.appendChild(h1, r.createTextNode(vm.pageTitle))
-  r.appendChild(header, h1)
-  r.appendChild(header, renderSearchBox[R, E](r, vm.search))
-  r.appendChild(header, renderThemeToggle[R, E](r, vm.theme))
-  r.appendChild(frame, header)
-
-  let navEl = r.createElement("nav")
-  r.setAttribute(navEl, "id", regionId(prNav))
-  r.setAttribute(navEl, "class", navClass)
-  r.appendChild(navEl, renderNavigation[R, E](r, vm.navigation))
-  r.appendChild(frame, navEl)
+  r.appendChild(frame, renderDocsHeader[R, E](r, vm.pageTitle, vm.search, vm.theme,
+    vm.siteLogo, vm.logoHref, vm.chrome))
+  r.appendChild(frame, renderDocsNav[R, E](r, vm.navigation, vm.chrome, vm.theme))
 
   let mainEl = r.createElement("main")
   r.setAttribute(mainEl, "id", regionId(prMain))
   r.setAttribute(mainEl, "class", mainClass)
   r.setAttribute(mainEl, "tabindex", "-1")
+  appendContentTitle[R, E](r, mainEl, vm.pageTitle, vm.chrome)
   if vm.pageKind == pkNotFound:
     let notFoundDiv = r.createElement("div")
     r.setAttribute(notFoundDiv, "class", notFoundClass)
@@ -379,11 +533,8 @@ proc renderSiteFrame*[R, E](r: R; vm: SiteShellViewModel): E =
   ## Prev/next pagination at the bottom of the content column (a sibling after
   ## `.docs-main`), matching every page frame -- not inside the nav region.
   r.appendChild(frame, renderAdjacent[R, E](r, vm.navigation.previous, vm.navigation.next))
-
-  let footerEl = r.createElement("footer")
-  r.setAttribute(footerEl, "id", regionId(prFooter))
-  r.setAttribute(footerEl, "class", footerClass)
-  r.appendChild(frame, footerEl)
+  appendNeedHelp[R, E](r, frame, vm.chrome)
+  r.appendChild(frame, renderDocsFooter[R, E](r, vm.footerHtml))
 
   ## M5 deliverable 2: the keyboard-triggered search overlay, rendered
   ## once per page as the frame's last child so it never disturbs the

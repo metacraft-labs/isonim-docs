@@ -21,52 +21,40 @@ import ./shell
 import ./navigation_view
 import ./api_reference
 import ./search_view
-import ./theme_toggle
 
 proc renderApiReferencePage*[R, E](r: R; pageTitle: string; vm: ApiReferenceViewModel;
                                     navigation: NavigationViewModel = NavigationViewModel();
                                     search: SearchViewModel = SearchViewModel();
                                     theme: ThemeViewModel = ThemeViewModel();
-                                    serverSearch: ServerSearchConfig = defaultServerSearchConfig()): E =
+                                    serverSearch: ServerSearchConfig = defaultServerSearchConfig();
+                                    siteLogo = ""; logoHref = ""; footerHtml = "";
+                                    chrome = DocsChrome()): E =
   ## `serverSearch` is the site's search setting (`DocsConfig.search`):
   ## the overlay carries its mode, and in server mode its endpoint and
   ## debounce, as on every other page frame (`shell.renderSiteFrame`).
+  ## `siteLogo`/`logoHref`/`footerHtml` and `chrome` are the optional chrome
+  ## hooks, rendered as the HTML counterpart below renders them (see
+  ## `shell.renderDocsHeader`).
   let frame = r.createElement("div")
   r.setAttribute(frame, "class", frameClass)
   r.appendChild(frame, renderSkipLink[R, E](r))
-
-  let header = r.createElement("header")
-  r.setAttribute(header, "id", regionId(prHeader))
-  r.setAttribute(header, "class", headerClass)
-  let h1 = r.createElement("h1")
-  r.setAttribute(h1, "class", titleClass)
-  r.appendChild(h1, r.createTextNode(pageTitle))
-  r.appendChild(header, h1)
-  r.appendChild(header, renderSearchBox[R, E](r, search))
-  r.appendChild(header, renderThemeToggle[R, E](r, theme))
-  r.appendChild(frame, header)
-
-  let navEl = r.createElement("nav")
-  r.setAttribute(navEl, "id", regionId(prNav))
-  r.setAttribute(navEl, "class", navClass)
-  r.appendChild(navEl, renderNavigation[R, E](r, navigation))
-  r.appendChild(frame, navEl)
+  r.appendChild(frame, renderDocsHeader[R, E](r, pageTitle, search, theme,
+    siteLogo, logoHref, chrome))
+  r.appendChild(frame, renderDocsNav[R, E](r, navigation, chrome, theme))
 
   let mainEl = r.createElement("main")
   r.setAttribute(mainEl, "id", regionId(prMain))
   r.setAttribute(mainEl, "class", mainClass)
   r.setAttribute(mainEl, "tabindex", "-1")
+  appendContentTitle[R, E](r, mainEl, pageTitle, chrome)
   r.appendChild(mainEl, renderApiReference[R, E](r, vm))
   r.appendChild(frame, mainEl)
 
   ## Prev/next pagination at the bottom of the content column (sibling after
   ## `.docs-main`), matching the other page frames.
   r.appendChild(frame, renderAdjacent[R, E](r, navigation.previous, navigation.next))
-
-  let footerEl = r.createElement("footer")
-  r.setAttribute(footerEl, "id", regionId(prFooter))
-  r.setAttribute(footerEl, "class", footerClass)
-  r.appendChild(frame, footerEl)
+  appendNeedHelp[R, E](r, frame, chrome)
+  r.appendChild(frame, renderDocsFooter[R, E](r, footerHtml))
 
   r.appendChild(frame, renderSearchOverlay[R, E](r, SearchViewModel(),
     search = serverSearch))
