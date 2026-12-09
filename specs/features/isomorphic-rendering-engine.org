@@ -43,3 +43,42 @@ resolves =import ssr= through the search path, so a site that has a module
 of its own called =ssr= (a common name for a server entry) cannot import the
 framework's; through =docs_scaffold= the render is reachable whatever the
 site's own modules are called.
+
+* Hydration Keeps the Server's URLs
+
+The SPA client (=main_web=) renders a page from the same ViewModels and the
+same =DocsConfig= the server renders it from, so hydrating the page the
+server sent changes none of its URLs. After the client hydrates a page, and
+on every page it renders by soft navigation, each =href=, =src= and
+=data-search-index-url= of the page equals what the server renders for that
+page:
+
+- The client renders the same elements as the server, the optional chrome
+  of =DocsConfig= included: the logo and its link, the header links, the
+  page title in the header or at the top of the content, the theme toggle in
+  the header or in the sidebar, the sidebar links, the need-help block and
+  the footer HTML. An element the client did not render would stay in the
+  hydrated page beside the client's own, out of place, and the client's
+  base-path pass would prefix its URL a second time.
+- Under a base path every docs URL carries the base path once, and a host
+  link (=data-docs-host-link=) keeps the URL the configuration gives; see
+  "Client Navigation Under a Base Path" in =routing-and-state-management.org=.
+- The search overlay names the index the build wrote,
+  =<base>/search-index.<hash>.json=. The client cannot compute the content
+  hash, so it reads the URL from the overlay of the page it hydrates, before
+  hydration writes the client's attribute values, and gives every overlay it
+  renders afterwards (the hydrated one, and each one a soft navigation
+  renders) that URL. A page without an overlay (the minimal layout) names no
+  index; a client that mounted on one has no URL to keep, and the overlays
+  it renders name the placeholder =/search-index.json=.
+
+The static client (=docs_client=) renders no page: it wires the server's
+elements in place and renders only search results, so it changes no URL the
+server rendered.
+
+** Acceptance Criteria
+
+- [ ] After the SPA client hydrates a page a static build wrote, with and without a base path, the page has the server's elements, and each =href=, =src= and =data-search-index-url= equals the server's
+- [ ] Under a base path no URL of a hydrated page carries the base path twice or lacks it, and host links keep their own URLs
+- [ ] The overlay of a hydrated page, and of a page a soft navigation renders, fetches the index the build wrote
+- [ ] Mounting the static client leaves each URL of the server's page as it is

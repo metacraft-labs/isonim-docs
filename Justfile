@@ -168,6 +168,14 @@ docs-test-js: tailwind-bootstrap
     nim js -r -d:clientNavBase=/docs --out:build/test_base_path_client_nav_docs.js tests/docs/test_base_path_client_nav.nim
     nim js -r --out:build/test_docs_client_base_path_root.js tests/docs/test_docs_client_base_path.nim
     nim js -r -d:clientNavBase=/docs --out:build/test_docs_client_base_path_docs.js tests/docs/test_docs_client_base_path.nim
+    # Both clients over the HTML a real static build wrote, with no base path
+    # and under /docs with host links: a C program builds the sites (the
+    # build is C-target code), then each JS suite parses one of them.
+    nim c -r --hints:off -o:build/build_hydration_sites tests/docs/build_hydration_sites.nim build/hydration-sites
+    nim js -r -d:hydrationVariant=root --out:build/test_hydration_over_built_site_root.js tests/docs/test_hydration_over_built_site.nim
+    nim js -r -d:hydrationVariant=docs --out:build/test_hydration_over_built_site_docs.js tests/docs/test_hydration_over_built_site.nim
+    nim js -r -d:hydrationVariant=root --out:build/test_docs_client_over_built_site_root.js tests/docs/test_docs_client_over_built_site.nim
+    nim js -r -d:hydrationVariant=docs --out:build/test_docs_client_over_built_site_docs.js tests/docs/test_docs_client_over_built_site.nim
     nim js -r tests/docs/test_client_base_path.nim
     nim js -r tests/test_markdown_ast_compat.nim
     # A C-target program, run here because it compiles a client entry with

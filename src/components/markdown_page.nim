@@ -26,7 +26,6 @@ import ./shell
 import ./navigation_view
 import ./markdown_view
 import ./search_view
-import ./theme_toggle
 
 proc renderMinimalMarkdownPage*[R, E](r: R; pageTitle: string; blocks: seq[Block];
                                        siteLogo = ""; logoHref = "";
@@ -82,35 +81,24 @@ proc renderMarkdownPage*[R, E](r: R; pageTitle: string; blocks: seq[Block];
                                 theme: ThemeViewModel = ThemeViewModel();
                                 serverSearch: ServerSearchConfig = defaultServerSearchConfig();
                                 siteLogo = ""; logoHref = ""; minimal = false;
-                                hostLinks = false): E =
+                                hostLinks = false; footerHtml = "";
+                                chrome = DocsChrome()): E =
   ## `serverSearch` is the site's search setting (`DocsConfig.search`):
   ## the overlay carries its mode, and in server mode its endpoint and
   ## debounce, as on every other page frame (`shell.renderSiteFrame`).
   ## `hostLinks` marks the minimal frame's configured logo link as the
-  ## host's (`renderMinimalMarkdownPage`).
+  ## host's (`renderMinimalMarkdownPage`). `siteLogo`/`logoHref`/`footerHtml`
+  ## and `chrome` are the optional chrome hooks, rendered as
+  ## `renderMarkdownPageHtml` renders them (see `shell.renderDocsHeader`).
   if minimal:
     return renderMinimalMarkdownPage[R, E](r, pageTitle, blocks, siteLogo, logoHref,
-                                           hostLinks)
+                                           hostLinks or chrome.hostLinks)
   let frame = r.createElement("div")
   r.setAttribute(frame, "class", frameClass)
   r.appendChild(frame, renderSkipLink[R, E](r))
-
-  let header = r.createElement("header")
-  r.setAttribute(header, "id", regionId(prHeader))
-  r.setAttribute(header, "class", headerClass)
-  let h1 = r.createElement("h1")
-  r.setAttribute(h1, "class", titleClass)
-  r.appendChild(h1, r.createTextNode(pageTitle))
-  r.appendChild(header, h1)
-  r.appendChild(header, renderSearchBox[R, E](r, search))
-  r.appendChild(header, renderThemeToggle[R, E](r, theme))
-  r.appendChild(frame, header)
-
-  let navEl = r.createElement("nav")
-  r.setAttribute(navEl, "id", regionId(prNav))
-  r.setAttribute(navEl, "class", navClass)
-  r.appendChild(navEl, renderNavigation[R, E](r, navigation))
-  r.appendChild(frame, navEl)
+  r.appendChild(frame, renderDocsHeader[R, E](r, pageTitle, search, theme,
+    siteLogo, logoHref, chrome))
+  r.appendChild(frame, renderDocsNav[R, E](r, navigation, chrome, theme))
 
   ## metacraft-theme-parity M6: a LANDING page (its body carries a `:::hero`)
   ## gets the wider content column (`mainWideClass`) and DROPS the prev/next
@@ -122,6 +110,7 @@ proc renderMarkdownPage*[R, E](r: R; pageTitle: string; blocks: seq[Block];
   r.setAttribute(mainEl, "id", regionId(prMain))
   r.setAttribute(mainEl, "class", if landing: mainClass & " " & mainWideClass else: mainClass)
   r.setAttribute(mainEl, "tabindex", "-1")
+  appendContentTitle[R, E](r, mainEl, pageTitle, chrome)
   r.appendChild(mainEl, renderMarkdownBody[R, E](r, blocks))
   r.appendChild(frame, mainEl)
 
@@ -130,11 +119,8 @@ proc renderMarkdownPage*[R, E](r: R; pageTitle: string; blocks: seq[Block];
   ## region above the H1 -- but never on a landing page (see above).
   if not landing:
     r.appendChild(frame, renderAdjacent[R, E](r, navigation.previous, navigation.next))
-
-  let footerEl = r.createElement("footer")
-  r.setAttribute(footerEl, "id", regionId(prFooter))
-  r.setAttribute(footerEl, "class", footerClass)
-  r.appendChild(frame, footerEl)
+  appendNeedHelp[R, E](r, frame, chrome)
+  r.appendChild(frame, renderDocsFooter[R, E](r, footerHtml))
 
   ## M5 deliverable 2: the keyboard-triggered search overlay (see
   ## `components/shell.renderSiteFrame`) -- last child of the frame.

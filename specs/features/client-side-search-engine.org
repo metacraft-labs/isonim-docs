@@ -39,3 +39,18 @@ Path" in =routing-and-state-management.org=.
 
 - [ ] Every =routePath= of the serialized index ends in =/=, with and without a base path
 - [ ] A search result links to its page's URL, ending in =/=
+
+* The Index URL
+
+The build writes the serialized index under a content-hashed name,
+=search-index.<hash>.json= at the site root, and names it in each page's
+search overlay (=data-search-index-url=, with the base path in front when
+one is set). The overlay fetches that URL on first open. A client that
+renders an overlay keeps the URL the server-rendered page named, because the
+hash is a digest of the index it cannot compute; see "Hydration Keeps the
+Server's URLs" in =isomorphic-rendering-engine.org=.
+
+** Acceptance Criteria
+
+- [ ] Every page's overlay names the hashed index the build wrote, under the base path when one is set
+- [ ] After hydration and after a soft navigation, the overlay fetches that URL, not the unhashed placeholder
