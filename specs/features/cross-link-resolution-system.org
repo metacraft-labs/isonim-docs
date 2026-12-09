@@ -31,6 +31,15 @@ path from the content root; a =..= segment above the content root is dropped,
 so a resolved path always lies inside it. A =#fragment= is kept apart from
 the path, and so is a =?query=.
 
+A link here is any link the author wrote: an inline Markdown link
+(=[text](target)=), and the =href= of a content directive, which is a
+=:::card= in a =:::cards= grid, a =:::button= of a =:::hero= and a
+standalone =:::button=. A directive's link follows every rule of this
+section, exactly as an inline link does: it is resolved with the same
+resolver, so a card and a paragraph link to the same target render the same
+URL; the build copies a file it names; and the link check reports it when it
+names nothing. A card's =icon= is an image, not a link.
+
 The resolved path is one of:
 
 - a page source, when it ends in =.md=: the link points at that page's route;
@@ -101,3 +110,4 @@ graph does not know. Images are not links and are not part of this check.
 - [ ] A relative link that climbs above the content root and names no page or file once resolved is reported
 - [ ] A static build writes every content file a published page links to at the path the rendered link names, with or without a base path
 - [ ] A static build writes no content file that no published page links to
+- [ ] A card, hero button or standalone button link renders the URL an inline link to the same target renders, and is reported by the link check when it names nothing
