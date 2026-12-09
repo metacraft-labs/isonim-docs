@@ -29,8 +29,11 @@ in =routePath=: the route followed by =/= (=/guide/x/=, the root =/=), with
 the base path in front when one is set. A result link, and the address the
 search box opens on Enter, are the page's URL too, whether the result comes
 from the fetched index, from an index the client builds or embeds itself, or
-from the search server. See "Route Identity and Page URLs" in
-=routing-and-state-management.org=.
+from the search server. Under a base path the address has the base path
+in front exactly once: an index the client builds from the site's content
+holds routes and gets it, while the serialized index already carries it.
+See "Route Identity and Page URLs" and "Client Navigation Under a Base
+Path" in =routing-and-state-management.org=.
 
 ** Acceptance Criteria
 

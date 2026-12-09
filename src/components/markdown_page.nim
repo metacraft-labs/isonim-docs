@@ -21,6 +21,7 @@ import ../core/navigation_vm
 import ../core/search_vm
 import ../core/theme_vm
 import ../core/config
+import ../core/base_path
 import ./shell
 import ./navigation_view
 import ./markdown_view
@@ -28,13 +29,18 @@ import ./search_view
 import ./theme_toggle
 
 proc renderMinimalMarkdownPage*[R, E](r: R; pageTitle: string; blocks: seq[Block];
-                                       siteLogo = ""; logoHref = ""): E =
+                                       siteLogo = ""; logoHref = "";
+                                       hostLinks = false): E =
   ## The minimal-chrome (auth-style) page frame: a logo-only top bar and a
   ## single centered card holding the page `<h1>` + the markdown body -- no
   ## sidebar, no header nav, no TOC, no prev/next pager, no footer, no search
   ## overlay (WebFlow's `.section-fullpage` sign-in layout). Opted into per page
   ## via `layout: minimal` front matter (threaded by `main_web.buildRouteApp`);
   ## every other page keeps the full `renderMarkdownPage` chrome below.
+  ## With `hostLinks` (`DocsChrome.hostLinks`) a configured `logoHref` is the
+  ## host's link and carries `base_path.hostLinkAttr`, as in
+  ## `renderMinimalMarkdownPageHtml`, so a client's base-path pass keeps its
+  ## URL as the build's pass does; the fallback `/` is the docs root.
   let frame = r.createElement("div")
   r.setAttribute(frame, "class", frameClass & " " & frameMinimalClass)
   r.appendChild(frame, renderSkipLink[R, E](r))
@@ -45,6 +51,8 @@ proc renderMinimalMarkdownPage*[R, E](r: R; pageTitle: string; blocks: seq[Block
     let a = r.createElement("a")
     r.setAttribute(a, "class", logoLinkClass)
     r.setAttribute(a, "href", (if logoHref.len > 0: logoHref else: "/"))
+    if hostLinks and logoHref.len > 0:
+      r.setAttribute(a, hostLinkAttr, "")
     let img = r.createElement("img")
     r.setAttribute(img, "class", logoClass)
     r.setAttribute(img, "src", siteLogo)
@@ -73,12 +81,16 @@ proc renderMarkdownPage*[R, E](r: R; pageTitle: string; blocks: seq[Block];
                                 search: SearchViewModel = SearchViewModel();
                                 theme: ThemeViewModel = ThemeViewModel();
                                 serverSearch: ServerSearchConfig = defaultServerSearchConfig();
-                                siteLogo = ""; logoHref = ""; minimal = false): E =
+                                siteLogo = ""; logoHref = ""; minimal = false;
+                                hostLinks = false): E =
   ## `serverSearch` is the site's search setting (`DocsConfig.search`):
   ## the overlay carries its mode, and in server mode its endpoint and
   ## debounce, as on every other page frame (`shell.renderSiteFrame`).
+  ## `hostLinks` marks the minimal frame's configured logo link as the
+  ## host's (`renderMinimalMarkdownPage`).
   if minimal:
-    return renderMinimalMarkdownPage[R, E](r, pageTitle, blocks, siteLogo, logoHref)
+    return renderMinimalMarkdownPage[R, E](r, pageTitle, blocks, siteLogo, logoHref,
+                                           hostLinks)
   let frame = r.createElement("div")
   r.setAttribute(frame, "class", frameClass)
   r.appendChild(frame, renderSkipLink[R, E](r))

@@ -20,13 +20,14 @@ when not defined(js):
 import std/[strutils, tables]
 import isonim/web/dom_api
 import isonim/web/web_renderer
-import ./core/routes
+import ./core/base_path
 import ./core/search_vm
 import ./core/theme_vm
 import ./components/markdown_view
 import ./components/navigation_view
 import ./components/search_view
 import ./components/theme_toggle
+import ./client_base_path
 
 export WebRenderer
 
@@ -291,10 +292,16 @@ proc wireGlobalSearchShortcut(inputEl: Element) {.importcpp: """
 proc clearInputValue(e: Element) {.importcpp: "(#.value = '')".}
 
 proc wireSearchById*(r: WebRenderer; index: SearchIndex;
-                     sectionLabels = initTable[string, string]()) =
+                     sectionLabels = initTable[string, string]();
+                     basePath = pageBasePath()) =
   ## Wires the static page's search box (found by id) against `index`.
   ## Each result's section badge is the site's label from `sectionLabels`
   ## (the same map as `DocsConfig.sectionLabels`), else the humanized key.
+  ## `index` holds routes, as a site builds it from its own content
+  ## (`search_vm.buildSearchIndex`). Under a base path (by default the one
+  ## the page names, `client_base_path.pageBasePath`) the result links and
+  ## the address Enter opens are `<base>/<route>/`, as the build links every
+  ## page, and with none they are `/<route>/`.
   let inputEl = getElementById(document, cstring(searchInputId))
   if elemIsNil(inputEl): return
   let wrapperEl = getElementById(document, cstring(searchResultsWrapperId))
@@ -305,6 +312,7 @@ proc wireSearchById*(r: WebRenderer; index: SearchIndex;
   proc rerenderResults() =
     r.clearChildren(wrapperEl)
     r.appendChild(wrapperEl, renderSearchResultsContent[WebRenderer, Node](r, vm, sectionLabels))
+    applyBasePathToTree(Node(wrapperEl), basePath)
 
   proc onInput(ev: Event) =
     vm = setQuery(vm, index, $getInputValue(inputEl))
@@ -323,7 +331,7 @@ proc wireSearchById*(r: WebRenderer; index: SearchIndex;
     of "Enter":
       let selected = selectedResult(vm)
       if selected.routePath.len > 0:
-        navigateTo(cstring(routeUrl(selected.routePath)))
+        navigateTo(cstring(pageUrl(selected.routePath, basePath)))
     of "Escape":
       clearInputValue(inputEl)
       vm = setQuery(vm, index, "")
@@ -343,6 +351,8 @@ proc mountStaticDocsClient*(index: SearchIndex = SearchIndex();
   ## `:::tabs`, and `Copy code` onto `document.body`. This client has no
   ## `DocsConfig`, so a site with `DocsConfig.sectionLabels` passes the same
   ## map here to label its search result badges as its sidebar is labelled.
+  ## The base path it needs comes from the page itself, which a build under
+  ## `DocsConfig.basePath` marks with it (`base_path.basePathAttr`).
   let r = WebRenderer()
   let bodyEl = documentBody(document)
   if elemIsNil(bodyEl): return

@@ -162,6 +162,13 @@ docs-test-js: tailwind-bootstrap
     nim js -r tests/docs/test_breadcrumb_section_links.nim
     nim js -r tests/docs/test_directive_links_vm.nim
     nim js -r tests/docs/test_trailing_slash_client.nim
+    # Client navigation under a base path, and the same assertions with none
+    # (the negative control): the base path is a compile-time define.
+    nim js -r --out:build/test_base_path_client_nav_root.js tests/docs/test_base_path_client_nav.nim
+    nim js -r -d:clientNavBase=/docs --out:build/test_base_path_client_nav_docs.js tests/docs/test_base_path_client_nav.nim
+    nim js -r --out:build/test_docs_client_base_path_root.js tests/docs/test_docs_client_base_path.nim
+    nim js -r -d:clientNavBase=/docs --out:build/test_docs_client_base_path_docs.js tests/docs/test_docs_client_base_path.nim
+    nim js -r tests/docs/test_client_base_path.nim
     nim js -r tests/test_markdown_ast_compat.nim
     # A C-target program, run here because it compiles a client entry with
     # `nim js`, which needs tailwind-bootstrap (this recipe's dependency).
