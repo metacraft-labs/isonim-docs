@@ -24,6 +24,9 @@ proc humanizeSection(sec: string): string =
   words.join(" ")
 
 proc canonicalPageUrl*(baseUrl, routePath: string): string =
+  ## `routePath` (a root-relative path) joined onto `baseUrl`. A caller that
+  ## cites a page passes the page's URL (`routes.routeUrl`), so it ends in
+  ## "/"; the agent indexes are files and are passed as they are.
   let root = baseUrl.strip(leading = false, trailing = true, chars = {'/'})
   if root.len == 0:
     return routePath
@@ -153,7 +156,7 @@ proc renderLlmsTxt*(cfg: DocsConfig; manifest: RouteManifest): string =
         if entry.meta.contentPath.len > 0:
           canonicalMarkdownUrl(cfg.baseUrl, entry.canonicalPath)
         else:
-          canonicalPageUrl(cfg.baseUrl, entry.canonicalPath)
+          canonicalPageUrl(cfg.baseUrl, routeUrl(entry.canonicalPath))
       if entry.meta.description.len > 0:
         lines.add "- [" & title & "](" & url & "): " & entry.meta.description
       else:
@@ -182,7 +185,7 @@ proc renderLlmsFullTxt*(cfg: DocsConfig; contentDir: string; manifest: RouteMani
     let title = if ce.front.title.len > 0: ce.front.title
                 elif entry.meta.title.len > 0: entry.meta.title
                 else: entry.canonicalPath
-    let url = canonicalPageUrl(cfg.baseUrl, entry.canonicalPath)
+    let url = canonicalPageUrl(cfg.baseUrl, routeUrl(entry.canonicalPath))
     lines.add "---"
     lines.add ""
     lines.add "## " & title

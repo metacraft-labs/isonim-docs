@@ -389,7 +389,7 @@ suite "docs JS route-mount parity -- markdown pages (Tier 3, JS-target)":
     let nextLink = adjacentNode.firstChild
     check tagOf(nextLink) == "a"
     check attrOf(nextLink, "class") == "docs-nav-next"
-    check attrOf(nextLink, "href") == "/guide/beta"
+    check attrOf(nextLink, "href") == "/guide/beta/"
     check $nextLink.textContent == "Beta Guide"
     check nextLink.nextSibling.isNodeNil
 

@@ -256,7 +256,7 @@ suite "docs search ViewModel -- JSON serialization (Tier 1, dual-target)":
     let json = searchIndexToJson(index)
     check json.startsWith("{\"entries\":[")
     check json.endsWith("]}")
-    check json.contains("\"routePath\":\"/guide/dsl\"")
+    check json.contains("\"routePath\":\"/guide/dsl/\"")
     check json.contains("\\\"ui\\\"")     # embedded quote escaped
     check json.contains("<\\/script>")    # "</" broken up so it can't close a real <script> tag
     check json.contains("\"headings\":[\"Elements\"]")

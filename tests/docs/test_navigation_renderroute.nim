@@ -65,12 +65,13 @@ Body text.
       check normalized.contains("<a href=\"/\">Home</a>")
       check normalized.contains("<li class=\"docs-nav-breadcrumb\"><span>Guide</span></li>")
       check not normalized.contains("href=\"/guide\"")
+      check not normalized.contains("href=\"/guide/\"")
       check normalized.contains("docs-nav-breadcrumb-current")
       check normalized.contains(">The ui DSL<")
 
       # Sidebar: the manifest's own canonical route paths, not any
       # content-file-derived path, and the active page marked current.
-      check normalized.contains("href=\"/guide/signals-effects\"")
+      check normalized.contains("href=\"/guide/signals-effects/\"")
       check normalized.contains("aria-current=\"page\"")
 
       # Page table of contents: the active page's own heading anchors.
@@ -97,8 +98,9 @@ Body text.
       let (status, html) = renderRoute("/", fixtureDir, manifest)
       check status == 200
       let normalized = normalizeHtml(html)
-      check normalized.contains("href=\"/guide/getting-started\"")
+      check normalized.contains("href=\"/guide/getting-started/\"")
       check not normalized.contains("href=\"/getting-started\"")
+      check not normalized.contains("href=\"/getting-started/\"")
 
   test "renderRoute's typed not-found page RETAINS the site navigation (M6 deliverable 2)":
     # M6 deliverable 2 reversed the pre-M6 contract: a 404 no longer
@@ -123,7 +125,7 @@ Body text.
       check normalized.contains("<nav id=\"docs-region-nav\" class=\"docs-nav\">")
       check normalized.contains("docs-nav-sidebar")
       check normalized.contains("docs-nav-item")
-      check normalized.contains("href=\"/guide/dsl\"")
+      check normalized.contains("href=\"/guide/dsl/\"")
 
   test "renderRoute's navigation is stable across repeated calls against the same real fixture":
     withFixtureDir:

@@ -194,7 +194,7 @@ suite "docs search build artifact -- writeSearchIndexArtifact (Tier 3, C-target)
       check fileExists(artifactPath)
       let onDisk = readFile(artifactPath)
       check onDisk == searchIndexToJson(buildRealSearchIndex(fixtureDir, manifest))
-      check onDisk.contains("\"routePath\":\"/guide/dsl\"")
+      check onDisk.contains("\"routePath\":\"/guide/dsl/\"")
       check onDisk.contains("\"headings\":[\"Elements\"]")
 
   test "writeSearchIndexArtifact creates the output directory if it doesn't already exist":

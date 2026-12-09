@@ -124,10 +124,10 @@ suite "Nim source/docstring ingestion (Tier 1, dual-target)":
 
     # bare and module-qualified type/proc queries all resolve
     check index.hasKey("Vec2")
-    check index["Vec2"] == "/api/vecmath#sym-Vec2"
+    check index["Vec2"] == "/api/vecmath/#sym-Vec2"
     check index.hasKey("vecmath.Vec2")
     check index.hasKey("Vec2.len2")
-    check index["Vec2.len2"] == "/api/vecmath#sym-Vec2.len2"
+    check index["Vec2.len2"] == "/api/vecmath/#sym-Vec2.len2"
     check index.hasKey("vecmath.Vec2.len2")
     check index.hasKey("origin")
     # an unexported symbol never appears in the index

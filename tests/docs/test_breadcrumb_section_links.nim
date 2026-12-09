@@ -39,9 +39,10 @@ suite "breadcrumb section crumb -- links only to an existing index page":
     let html = renderBreadcrumbsHtml(buildBreadcrumbs(withoutIndex, "/guide/dsl"))
     check html.contains("<li class=\"docs-nav-breadcrumb\"><span>Guide</span></li>")
     check not html.contains("href=\"/guide\"")
+    check not html.contains("href=\"/guide/\"")
     check html.contains("<a href=\"/\">Home</a>")
     let linked = renderBreadcrumbsHtml(buildBreadcrumbs(withIndex, "/guide/dsl"))
-    check linked.contains("<a href=\"/guide\">Guide</a>")
+    check linked.contains("<a href=\"/guide/\">Guide</a>")
 
   test "MockRenderer tree: the section crumb without an index page is a span with no href":
     let r = MockRenderer()

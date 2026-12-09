@@ -125,6 +125,7 @@ suite "docs navigation ViewModel rendering -- SSR string (Tier 2, dual-target)":
     # The fixture has no `/guide` index page: the section crumb is plain text.
     check html.contains("<li class=\"" & breadcrumbItemClass & "\"><span>Guide</span></li>")
     check not html.contains("<a href=\"/guide\">")
+    check not html.contains("<a href=\"/guide/\">")
     check html.contains("<span class=\"" & breadcrumbCurrentClass & "\" aria-current=\"page\">The ui DSL</span>")
     check html.contains("aria-label=\"sidebar\"")
     check html.contains("<button type=\"button\" class=\"" & sidebarSectionTitleClass &
@@ -149,4 +150,4 @@ suite "docs navigation ViewModel rendering -- SSR string (Tier 2, dual-target)":
     let pages = @[NavPage(routePath: "/a&b", title: "A & B", section: "", order: 0, slug: "a-b")]
     let html = renderNavigationHtml(buildNavigationViewModel(pages, "/nowhere"))
     check html.contains("A &amp; B")
-    check html.contains("href=\"/a&amp;b\"")
+    check html.contains("href=\"/a&amp;b/\"")

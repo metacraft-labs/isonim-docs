@@ -57,9 +57,9 @@ suite "docs search ViewModel rendering -- MockRenderer (Tier 2, dual-target)":
     check items.len == 2
     let links = findAllByTag(root, "a")
     check links.len == 2
-    check getAttribute(r, links[0], "href") == "/guide/dsl"
+    check getAttribute(r, links[0], "href") == "/guide/dsl/"
     check textContent(links[0]) == "The ui DSL"
-    check getAttribute(r, links[1], "href") == "/guide/signals-effects"
+    check getAttribute(r, links[1], "href") == "/guide/signals-effects/"
 
     # WebFlow parity: section labels are HUMANIZED (raw key -> display label,
     # `_`/`-`/`/` -> space, title-cased) via `navigation_vm.humanizeKey`, so a
@@ -112,7 +112,7 @@ suite "docs search ViewModel rendering -- SSR string (Tier 2, dual-target)":
     let html = renderSearchResultsContentHtml(vm)
     check html.contains("aria-selected=\"true\"")
     check html.contains(searchResultActiveClass)
-    check html.contains("<a class=\"" & searchResultLinkClass & "\" href=\"/guide/dsl\">The ui DSL</a>")
+    check html.contains("<a class=\"" & searchResultLinkClass & "\" href=\"/guide/dsl/\">The ui DSL</a>")
     # WebFlow parity: humanized section label ("guide" -> "Guide").
     check html.contains("<span class=\"" & searchResultSectionClass & "\">Guide</span>")
 
@@ -139,7 +139,7 @@ suite "docs search ViewModel rendering -- SSR string (Tier 2, dual-target)":
     ])
     let html = renderSearchBootstrapHtml(index)
     check html.startsWith("<script id=\"" & searchBootstrapScriptId & "\" type=\"application/json\">")
-    check html.contains("\"routePath\":\"/guide/dsl\"")
+    check html.contains("\"routePath\":\"/guide/dsl/\"")
     check html.endsWith("</script>")
 
 suite "docs search result badges -- section labels (Tier 2, dual-target)":

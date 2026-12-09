@@ -391,7 +391,9 @@ suite "docs JS route-mount parity (Tier 3, JS-target)":
         check not link.isNodeNil
         check tagOf(link) == "a"
         check attrOf(link, "class") == expectedClass
-        check attrOf(link, "href") == page.routePath
+        # The link names the page's URL: its route followed by "/" (neither
+        # adjacent page here is the root, which is the active page).
+        check attrOf(link, "href") == page.routePath & "/"
         check $link.textContent == page.title
         link = link.nextSibling
     check link.isNodeNil

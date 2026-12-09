@@ -19,8 +19,10 @@ saw them emitted in the [Getting Started](./getting-started.md) build output.
 A page missing a `description` or `title` triggers a build **warning** (not a
 silent omission), so a metadata gap is visible in the build log.
 
-Absolute URLs (canonical, OpenGraph, the sitemap `<loc>`) are built from the
-consumer's `baseUrl`. The framework never invents a host it wasn't given --
+Every page URL in the head and the sitemap is the page's address, its route
+followed by `/` (see [Routing](./routing.md)), so a canonical URL never names a
+redirect. Absolute URLs (canonical, OpenGraph, the sitemap `<loc>`) are built
+from the consumer's `baseUrl`. The framework never invents a host it wasn't given --
 with no `baseUrl` configured, these fall back to root-relative paths:
 
 ```nim runnable

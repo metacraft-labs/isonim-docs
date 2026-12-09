@@ -22,6 +22,29 @@ Automatically generates critical HTML meta tags, OpenGraph data, Twitter cards, 
 - [ ] Warns the developer during build if title or description metadata is missing
 - [ ] A site mounted under a host site writes none of the root-only files into its output directory and returns their content to the caller instead
 
+* Page URLs in Metadata
+
+Every URL that names a page in the document head and in the generated files
+is the page's URL, its route followed by =/= (see "Route Identity and Page
+URLs" in =routing-and-state-management.org=): the canonical link, =og:url=,
+the JSON-LD =url=, the =hreflang= alternates, each sitemap =<loc>=, the page
+links of =llms.txt= and the =URL:= lines of =llms-full.txt=. The root is =/=
+(=https://example.com/=). A static host serves each page at that address and
+answers the address without the slash with a redirect. A canonical URL
+should name the page that is served, not a redirect to it (see Google's
+[[https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls][guidance on canonical URLs]]),
+and a sitemap of redirects would cost a crawler one redirect per page.
+
+Links to files keep their names: the =.md= mirrors that =llms.txt= links,
+the =llms.txt= and =llms-full.txt= URLs themselves, and the =Sitemap:= line
+of =robots.txt=.
+
+** Acceptance Criteria
+
+- [ ] The canonical link, =og:url= and JSON-LD URL of =/guide/x= end in =/guide/x/=, and those of the root in =/=
+- [ ] Every sitemap =<loc>= ends in =/=, and so does every URL =buildSite= returns in =HostRootFiles.pageUrls=
+- [ ] The =URL:= lines of =llms-full.txt= end in =/=; the =.md= links of =llms.txt= do not
+
 * Root-Only Files
 
 Some files a static host reads only at the root of a deployment, whatever

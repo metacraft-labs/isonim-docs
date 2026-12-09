@@ -135,16 +135,16 @@ suite "docs i18n -- hreflang alternates (Tier 1, dual-target)":
     let cat = sampleCatalog()
     let alts = buildHreflangAlternates(cat, "/guide/x")
     check alts.len == 3
-    check alts[0] == ("en", "/guide/x")
-    check alts[1] == ("de-DE", "/de/guide/x")
-    check alts[2] == ("x-default", "/guide/x") # points at the default locale
+    check alts[0] == ("en", "/guide/x/")
+    check alts[1] == ("de-DE", "/de/guide/x/")
+    check alts[2] == ("x-default", "/guide/x/") # points at the default locale
 
   test "alternates are absolute when a baseUrl is configured":
     let cat = sampleCatalog()
     let alts = buildHreflangAlternates(cat, "/guide/x", "https://docs.example.com")
-    check alts[0] == ("en", "https://docs.example.com/guide/x")
-    check alts[1] == ("de-DE", "https://docs.example.com/de/guide/x")
-    check alts[2] == ("x-default", "https://docs.example.com/guide/x")
+    check alts[0] == ("en", "https://docs.example.com/guide/x/")
+    check alts[1] == ("de-DE", "https://docs.example.com/de/guide/x/")
+    check alts[2] == ("x-default", "https://docs.example.com/guide/x/")
 
   test "an empty catalog emits no alternates (i18n off)":
     check buildHreflangAlternates(LocaleCatalog(), "/guide/x").len == 0

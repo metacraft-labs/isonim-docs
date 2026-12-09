@@ -20,6 +20,7 @@
 
 import isonim/ssr/escape
 import ../core/version_vm
+import ../core/routes
 
 const
   versionBannerClass* = "docs-version-banner"
@@ -45,7 +46,7 @@ proc renderVersionBanner*[R, E](r: R; vm: VersionBannerViewModel): E =
   r.appendChild(box, r.createTextNode(vm.message & " "))
   let a = r.createElement("a")
   r.setAttribute(a, "class", versionBannerLinkClass)
-  r.setAttribute(a, "href", vm.latestUrl)
+  r.setAttribute(a, "href", routeUrl(vm.latestUrl))
   r.appendChild(a, r.createTextNode(versionBannerLinkText))
   r.appendChild(box, a)
   box
@@ -57,7 +58,7 @@ proc renderVersionBannerHtml*(vm: VersionBannerViewModel): string =
   if not vm.show: return ""
   "<div class=\"" & versionBannerClass & "\" role=\"" & versionBannerRole & "\">" &
     escapeHtml(vm.message & " ") &
-    "<a class=\"" & versionBannerLinkClass & "\" href=\"" & escapeAttr(vm.latestUrl) & "\">" &
+    "<a class=\"" & versionBannerLinkClass & "\" href=\"" & escapeAttr(routeUrl(vm.latestUrl)) & "\">" &
     versionBannerLinkText & "</a>" &
   "</div>"
 
@@ -76,7 +77,7 @@ proc renderVersionSelector*[R, E](r: R; vm: VersionSelectorViewModel): E =
   for opt in vm.options:
     let a = r.createElement("a")
     r.setAttribute(a, "class", versionSelectorOptionClass)
-    r.setAttribute(a, "href", opt.url)
+    r.setAttribute(a, "href", routeUrl(opt.url))
     if opt.current:
       r.setAttribute(a, "aria-current", "true")
     r.appendChild(a, r.createTextNode(opt.label))
@@ -92,7 +93,7 @@ proc renderVersionSelectorHtml*(vm: VersionSelectorViewModel): string =
     versionSelectorLabel & "\">"
   for opt in vm.options:
     result.add "<a class=\"" & versionSelectorOptionClass & "\" href=\"" &
-      escapeAttr(opt.url) & "\""
+      escapeAttr(routeUrl(opt.url)) & "\""
     if opt.current:
       result.add " aria-current=\"true\""
     result.add ">" & escapeHtml(opt.label) & "</a>"

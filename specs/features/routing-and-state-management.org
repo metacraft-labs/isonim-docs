@@ -20,3 +20,73 @@ A centralized, isomorphic router that maps URLs to component views, intercepts l
 - [ ] Scroll position is reset to top on new navigation, and accurately restored on back-button navigation
 - [ ] Global state is serialized by the server and injected into the HTML for seamless client hydration
 - [ ] Router seamlessly supports anchor links (#section-id) on the same or completely different pages
+
+* Route Identity and Page URLs
+
+A page has two forms of its path, and each has one use.
+
+- Its *route* is its identity inside the framework: a leading =/=, no
+  trailing =/= except for the root (=/=, =/guide/dsl=). The route manifest is
+  keyed by it (=RouteEntry.canonicalPath=, =normalizeRoutePath=), the
+  ViewModels carry it (sidebar items, breadcrumbs, previous and next pages,
+  search entries, the active page), and two routes are compared in this
+  form.
+- Its *URL* is the form every link, address and index that the framework
+  emits names the page by: the route followed by =/= (=/guide/dsl/=). The
+  root stays =/=.
+
+A static build writes the page at =<route>/index.html=. Static hosts answer
+a request for a directory path without its trailing slash with a redirect to
+the path with it (Cloudflare Pages a 308, GitHub Pages a 301; see
+[[https://developers.cloudflare.com/pages/configuration/serving-pages/][Serving Pages]]),
+so a link to =/guide/dsl= would cost every reader a redirect and would name
+an address that is itself only a redirect. The URL form is the address the
+page is served at, so the framework emits only that form, for every site and
+without a switch.
+
+One function turns a route into its URL (=routes.routeUrl=). It adds the
+=/= after the path and before any =?query= or =#fragment=
+(=/api/async#effects= becomes =/api/async/#effects=), leaves a path that
+already ends in =/= as it is, and leaves alone anything that is not a
+root-relative path (an absolute or protocol-relative URL, a =mailto:= link,
+a same-page =#fragment=, an empty string). Every place that emits a page URL
+calls it at the moment it emits the URL, and nowhere else adds the slash:
+
+- the sidebar, breadcrumb and previous/next links, and the tutorial
+  previous/next links;
+- links in Markdown content that resolve to a page (a link to a =.md= page
+  source, or a relative link whose last segment has no extension; see
+  =cross-link-resolution-system.org=), and the links of code-symbol
+  cross-references;
+- the canonical link, =og:url=, the JSON-LD URL and the =hreflang=
+  alternates of the document head;
+- the sitemap's =<loc>= values, including the URLs a mounted site returns to
+  its host (see =seo-and-metadata-generation.org=);
+- the page links of =llms.txt= and the page URLs of =llms-full.txt=;
+- the =routePath= of every entry in the serialized search index, and the
+  links of search results, whichever index they come from (see
+  =client-side-search-engine.org=);
+- the target of an alias redirect page;
+- the language switcher's and the version selector's links;
+- the URL the client navigates to: the address the search box opens on
+  Enter, and the address soft navigation records with =pushState=.
+
+Files are not pages and keep their own names: assets, the =.md= mirrors, the
+search index, =404.html= and the content files a page links to.
+
+A base path (=DocsConfig.basePath=) goes in front of the URL, so with
+=/docs= the root is =/docs/= and the page =/guide/x= is linked at
+=/docs/guide/x/=.
+
+Requests are matched against routes in either form: =matchRoute= and the
+development server answer =/guide/dsl= and =/guide/dsl/= alike, and
+soft navigation and prefetching normalize an =href= back to its route before
+they match it.
+
+** Acceptance Criteria
+
+- [ ] Every page URL a static build emits ends in =/=, in the pages, the sitemap, =llms.txt=, =llms-full.txt= and the search index, with and without a base path, with and without =mountedUnderHost=
+- [ ] A link to another page's anchor puts the =/= before the =#= (=/api/async/#effects=)
+- [ ] The root's URL is =/=, or the base path followed by =/=
+- [ ] Assets, =.md= mirrors, the search index file and =404.html= are named without a trailing =/=
+- [ ] =matchRoute= resolves a route with and without its trailing =/= to the same entry

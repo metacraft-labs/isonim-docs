@@ -395,7 +395,7 @@ suite "docs JS keyboard search overlay (Tier 3, JS-target, M5 deliverable 2)":
     check tagOf(list) == "ul"
     check childCount(list) == 2 # both fetched entries mention "signals"
     check classOf(liAt(list, 0)).contains(searchResultActiveClass) # top result selected
-    check attrOf(liAt(list, 0).firstChild, "href") == "/guide/alpha" # tie broken by routePath
+    check attrOf(liAt(list, 0).firstChild, "href") == "/guide/alpha/" # tie broken by routePath
 
     # matched terms wrapped in real <mark> elements
     let marks = findAllByTag(resultsNode, "mark")
@@ -413,7 +413,7 @@ suite "docs JS keyboard search overlay (Tier 3, JS-target, M5 deliverable 2)":
 
     # --- Enter navigates to the highlighted result -------------------
     dispatchKeydown(overlayInput, "Enter")
-    check $locationHref() == "/guide/alpha"
+    check $locationHref() == "/guide/alpha/"
 
 # --- Server-mode search, end to end through the real mount ------------------
 #
@@ -490,10 +490,10 @@ proc serverModeScenario(failures: ref seq[string]; rootId: cstring; path: string
   expect searchRequests() == @[url("ab"), url("abc")], "abc sent: " & $searchRequests()
   expect deliverSearch(cstring(url("abc")), hitJson("/abc")), "abc pending"
   await settle()
-  expect resultHrefs(results) == @["/abc"], "abc's results shown: " & $resultHrefs(results)
+  expect resultHrefs(results) == @["/abc/"], "abc's results shown: " & $resultHrefs(results)
   expect deliverSearch(cstring(url("ab")), hitJson("/ab")), "ab pending"
   await settle()
-  expect resultHrefs(results) == @["/abc"],
+  expect resultHrefs(results) == @["/abc/"],
     "a late answer to a replaced query is not shown: " & $resultHrefs(results)
 
   # Closing the overlay drops the request in flight: its late answer shows
@@ -534,7 +534,7 @@ proc clientModeContentPageScenario(failures: ref seq[string]) {.async.} =
   input.typeQuery("signals")
   fireTimers()
   await settle()
-  expect resultHrefs(results) == @["/guide/alpha", "/guide/beta"],
+  expect resultHrefs(results) == @["/guide/alpha/", "/guide/beta/"],
     "ranked from the client index: " & $resultHrefs(results)
   expect searchRequests().len == 0, "no server request: " & $searchRequests()
 

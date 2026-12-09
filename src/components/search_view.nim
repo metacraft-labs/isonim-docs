@@ -22,6 +22,7 @@
 import std/tables
 import isonim/ssr/escape
 import ../core/search_vm
+import ../core/routes
 import ../core/config
 import ../core/navigation_vm  # humanizeKey / sectionLabel: section keys -> display labels
 
@@ -125,7 +126,7 @@ proc renderSearchResultsContent*[R, E](r: R; vm: SearchViewModel;
       r.setAttribute(li, "aria-selected", "true")
     let a = r.createElement("a")
     r.setAttribute(a, "class", searchResultLinkClass)
-    r.setAttribute(a, "href", res.routePath)
+    r.setAttribute(a, "href", routeUrl(res.routePath))
     r.appendChild(a, r.createTextNode(res.title))
     r.appendChild(li, a)
     if res.section.len > 0:
@@ -182,7 +183,7 @@ proc renderSearchResultsContentHtml*(vm: SearchViewModel;
     let selectedAttr = if isActive: " aria-selected=\"true\"" else: ""
     result.add "<li class=\"" & itemClass & "\" role=\"option\"" & selectedAttr & ">"
     result.add "<a class=\"" & searchResultLinkClass & "\" href=\"" &
-      escapeAttr(res.routePath) & "\">" & escapeHtml(res.title) & "</a>"
+      escapeAttr(routeUrl(res.routePath)) & "\">" & escapeHtml(res.title) & "</a>"
     if res.section.len > 0:
       result.add "<span class=\"" & searchResultSectionClass & "\">" &
         escapeHtml(searchBadgeLabel(res.section, sectionLabels)) & "</span>"
@@ -241,7 +242,7 @@ proc renderSearchOverlayResultsContent*[R, E](r: R; vm: SearchViewModel;
       r.setAttribute(li, "aria-selected", "true")
     let a = r.createElement("a")
     r.setAttribute(a, "class", searchResultLinkClass)
-    r.setAttribute(a, "href", res.routePath)
+    r.setAttribute(a, "href", routeUrl(res.routePath))
     r.appendChild(a, r.createTextNode(res.title))
     r.appendChild(li, a)
     if res.section.len > 0:
@@ -285,7 +286,7 @@ proc renderSearchOverlayResultsContentHtml*(vm: SearchViewModel;
     let selectedAttr = if isActive: " aria-selected=\"true\"" else: ""
     result.add "<li class=\"" & itemClass & "\" role=\"option\"" & selectedAttr & ">"
     result.add "<a class=\"" & searchResultLinkClass & "\" href=\"" &
-      escapeAttr(res.routePath) & "\">" & escapeHtml(res.title) & "</a>"
+      escapeAttr(routeUrl(res.routePath)) & "\">" & escapeHtml(res.title) & "</a>"
     if res.section.len > 0:
       result.add "<span class=\"" & searchResultSectionClass & "\">" &
         escapeHtml(searchBadgeLabel(res.section, sectionLabels)) & "</span>"

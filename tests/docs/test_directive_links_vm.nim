@@ -6,8 +6,11 @@
 ## through `normalizeRelativeLink` with the resolver they are given, exactly
 ## as an inline link does; a directive nested in a tab panel or a block
 ## quote resolves too; absolute, root-relative, fragment and empty targets are kept
-## and reported as non-relative. See
-## specs/features/cross-link-resolution-system.org, "Relative Links".
+## and reported as non-relative. The href written back into the block is the
+## URL the link renders with, the one an inline link to the same target
+## renders (`routes.contentLinkUrl`: a relative link to a page ends in "/"),
+## while the returned span keeps the resolved target, as an inline span does.
+## See specs/features/cross-link-resolution-system.org, "Relative Links".
 ##
 ## The resolver is a plain closure over a fixed table: it stands in for a
 ## site's route manifest (`references.makeContentPathResolver`), which this
@@ -17,10 +20,11 @@
 import std/[unittest, tables]
 import isonim/content/markdown
 import ../../src/core/directive_links
+import ../../src/core/routes
 
-let routes = {"guide/syntax.md": "/guide/syntax-route",
-              "index.md": "/home-route"}.toTable
-let resolver = proc(p: string): string = routes.getOrDefault(p, "/unresolved/" & p)
+let routeTable = {"guide/syntax.md": "/guide/syntax-route",
+                  "index.md": "/home-route"}.toTable
+let resolver = proc(p: string): string = routeTable.getOrDefault(p, "/unresolved/" & p)
 
 const body = """# Page
 
@@ -95,7 +99,10 @@ suite "resolveDirectiveLinks":
                      "/guide/syntax-route"]
     check relative == @[true, false, true, true, false, false, false, true, true, true, true]
 
-    # The blocks themselves carry the resolved hrefs the renderer emits.
+    # The blocks carry the URL the renderer emits: a relative link to a page
+    # gains the trailing "/" (with any fragment after it), as the inline link
+    # to the same target renders; a file, an absolute, root-relative,
+    # fragment or empty target is unchanged.
     var rendered: seq[string]
     proc collect(blocks: seq[Block]) =
       for blk in blocks:
@@ -110,7 +117,11 @@ suite "resolveDirectiveLinks":
         of bkBlockquote: collect(blk.quoteBlocks)
         else: discard
     collect(doc.blocks)
-    check rendered == hrefs
+    check rendered == @["/guide/syntax-route/", "https://example.com/x",
+                        "/guide/syntax-route/#usage", "/downloads/a.zip", "/support",
+                        "#page", "", "/home-route/", "/unresolved/guide/missing.md",
+                        "/guide/syntax-route/", "/guide/syntax-route/"]
+    check rendered[2] == contentLinkUrl(inline, true)
 
   test "without a resolver a page link falls back to the path-derived route, as an inline link does":
     var doc = parseMarkdownDoc(":::button href=\"./syntax.md\"\nGo\n:::\n\nSee [it](./syntax.md).",
@@ -124,4 +135,5 @@ suite "resolveDirectiveLinks":
           if span.kind == ikLink: inline = span.href
     check inline.len > 0
     check links[0].href == inline
-    check doc.blocks[0].button.href == inline
+    check doc.blocks[0].button.href == contentLinkUrl(inline, true)
+    check doc.blocks[0].button.href == inline & "/"

@@ -19,6 +19,7 @@
 
 import std/tables
 import ./nimdoc
+import ./routes
 import isonim/content/anchors
 
 type
@@ -90,17 +91,20 @@ proc queryKeysFor*(sym: NimSymbol; moduleName: string): seq[string] =
 
 proc addSymbolIndexEntries*(index: var Table[string, string]; module: NimModule;
                             routePath: string) =
-  ## Adds `module`'s `query -> href` cross-reference entries (href =
-  ## `routePath#anchorId`) into `index`. Anchor ids are minted in the exact
-  ## same order/registry `buildSymbolReferenceViewModel` uses, so a link's
-  ## resolved href matches the page's real anchor. First writer wins on a
+  ## Adds `module`'s `query -> href` cross-reference entries into `index`.
+  ## The href is the symbol page's URL with the symbol's anchor
+  ## (`routes.routeUrl(routePath & "#" & anchorId)`, e.g.
+  ## "/api/hello/#sym-greet"): it is written into a rendered link as it is.
+  ## Anchor ids are minted in the exact same order/registry
+  ## `buildSymbolReferenceViewModel` uses, so a link's resolved href
+  ## matches the page's real anchor. First writer wins on a
   ## key collision, so an earlier module's symbol isn't clobbered by a
   ## later module's same-named one (the module-qualified key stays unique
   ## either way).
   var reg = newAnchorIdRegistry()
   for sym in module.symbols:
     let anchor = reg.nextRawId(symbolBaseId(sym))
-    let href = routePath & "#" & anchor
+    let href = routeUrl(routePath & "#" & anchor)
     for key in queryKeysFor(sym, module.name):
       if not index.hasKey(key): index[key] = href
 

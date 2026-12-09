@@ -380,7 +380,12 @@ proc jsonStringArray(items: seq[string]): string =
   result.add "]"
 
 proc searchEntryToJson*(entry: SearchEntry): string =
-  "{\"routePath\":" & escapeJsonString(entry.routePath) &
+  ## One entry of the serialized index. Its `routePath` is the page's URL,
+  ## the route followed by "/" (`routes.routeUrl`), because the client links
+  ## and navigates to it as it is; reading it back (`parseSearchIndexJson`)
+  ## keeps that URL. `aliases` are old routes to search by, not links, and
+  ## are written as they are.
+  "{\"routePath\":" & escapeJsonString(routeUrl(entry.routePath)) &
     ",\"title\":" & escapeJsonString(entry.title) &
     ",\"section\":" & escapeJsonString(entry.section) &
     ",\"summary\":" & escapeJsonString(entry.summary) &

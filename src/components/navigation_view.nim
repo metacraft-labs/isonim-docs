@@ -9,9 +9,14 @@
 ## `markdown_view.nim` before it -- these are written directly against
 ## the generic renderer backend API and plain escaped string building,
 ## not the static `ui` DSL.
+##
+## The ViewModels carry routes; every link here names the page by its URL,
+## `routes.routeUrl(route)` (the route followed by "/"), at the moment the
+## `href` is written. External sidebar links pass through it unchanged.
 
 import isonim/ssr/escape
 import ../core/navigation_vm
+import ../core/routes
 import isonim/content/markdown
 
 const
@@ -64,7 +69,7 @@ proc renderBreadcrumbs[R, E](r: R; crumbs: seq[Breadcrumb]): E =
       r.appendChild(li, span)
     else:
       let a = r.createElement("a")
-      r.setAttribute(a, "href", crumb.routePath)
+      r.setAttribute(a, "href", routeUrl(crumb.routePath))
       r.appendChild(a, r.createTextNode(crumb.title))
       r.appendChild(li, a)
     r.appendChild(list, li)
@@ -78,7 +83,7 @@ proc renderSidebarItem[R, E](r: R; item: NavItem): E =
     else: sidebarItemClass
   r.setAttribute(li, "class", itemClass)
   let a = r.createElement("a")
-  r.setAttribute(a, "href", item.routePath)
+  r.setAttribute(a, "href", routeUrl(item.routePath))
   if item.isActive:
     r.setAttribute(a, "aria-current", "page")
   if isExternalNavLink(item.routePath):
@@ -189,13 +194,13 @@ proc renderAdjacent*[R, E](r: R; previous, next: AdjacentPage): E =
   if previous.routePath.len > 0:
     let a = r.createElement("a")
     r.setAttribute(a, "class", prevLinkClass)
-    r.setAttribute(a, "href", previous.routePath)
+    r.setAttribute(a, "href", routeUrl(previous.routePath))
     r.appendChild(a, r.createTextNode(previous.title))
     r.appendChild(nav, a)
   if next.routePath.len > 0:
     let a = r.createElement("a")
     r.setAttribute(a, "class", nextLinkClass)
-    r.setAttribute(a, "href", next.routePath)
+    r.setAttribute(a, "href", routeUrl(next.routePath))
     r.appendChild(a, r.createTextNode(next.title))
     r.appendChild(nav, a)
   nav
@@ -239,7 +244,7 @@ proc renderBreadcrumbsHtml*(crumbs: seq[Breadcrumb]): string =
       # A section without an index page: named, not linked.
       result.add "<span>" & escapeHtml(crumb.title) & "</span>"
     else:
-      result.add "<a href=\"" & escapeAttr(crumb.routePath) & "\">" & escapeHtml(crumb.title) & "</a>"
+      result.add "<a href=\"" & escapeAttr(routeUrl(crumb.routePath)) & "\">" & escapeHtml(crumb.title) & "</a>"
     result.add "</li>"
   result.add "</ol></nav>"
 
@@ -249,11 +254,11 @@ proc renderSidebarItemHtml(item: NavItem): string =
     else: sidebarItemClass
   let currentAttr = if item.isActive: " aria-current=\"page\"" else: ""
   if isExternalNavLink(item.routePath):
-    "<li class=\"" & itemClass & "\"><a href=\"" & escapeAttr(item.routePath) &
+    "<li class=\"" & itemClass & "\"><a href=\"" & escapeAttr(routeUrl(item.routePath)) &
       "\" target=\"_blank\" rel=\"noopener\"" & currentAttr & ">" & escapeHtml(item.title) &
       "<span class=\"" & sidebarExternalIconClass & "\" aria-hidden=\"true\"> \xE2\x86\x97</span></a></li>"
   else:
-    "<li class=\"" & itemClass & "\"><a href=\"" & escapeAttr(item.routePath) & "\"" &
+    "<li class=\"" & itemClass & "\"><a href=\"" & escapeAttr(routeUrl(item.routePath)) & "\"" &
       currentAttr & ">" & escapeHtml(item.title) & "</a></li>"
 
 proc renderSidebarSectionHtml(section: NavSection): string =
@@ -312,10 +317,10 @@ proc renderTocHtml*(toc: seq[HeadingNode]): string =
 proc renderAdjacentHtml*(previous, next: AdjacentPage): string =
   result = "<nav class=\"" & adjacentNavClass & "\" aria-label=\"pagination\">"
   if previous.routePath.len > 0:
-    result.add "<a class=\"" & prevLinkClass & "\" href=\"" & escapeAttr(previous.routePath) & "\">" &
+    result.add "<a class=\"" & prevLinkClass & "\" href=\"" & escapeAttr(routeUrl(previous.routePath)) & "\">" &
       escapeHtml(previous.title) & "</a>"
   if next.routePath.len > 0:
-    result.add "<a class=\"" & nextLinkClass & "\" href=\"" & escapeAttr(next.routePath) & "\">" &
+    result.add "<a class=\"" & nextLinkClass & "\" href=\"" & escapeAttr(routeUrl(next.routePath)) & "\">" &
       escapeHtml(next.title) & "</a>"
   result.add "</nav>"
 

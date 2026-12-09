@@ -93,20 +93,21 @@ Workspace model.
       let (dslStatus, dslHtml) = renderRoute("/guide/dsl", fixtureDir, manifest)
       check dslStatus == 200
       let dslNormalized = normalizeHtml(dslHtml)
-      check dslNormalized.contains("href=\"/guide/getting-started\"")
+      check dslNormalized.contains("href=\"/guide/getting-started/\"")
       check not dslNormalized.contains("href=\"/getting-started\"")
+      check not dslNormalized.contains("href=\"/getting-started/\"")
 
       let (otherStatus, otherHtml) = renderRoute("/guide/other", fixtureDir, manifest)
       check otherStatus == 200
       let otherNormalized = normalizeHtml(otherHtml)
-      check otherNormalized.contains("href=\"/guide/dsl\"")
-      check otherNormalized.contains("href=\"/guide/dsl#elements\"")
+      check otherNormalized.contains("href=\"/guide/dsl/\"")
+      check otherNormalized.contains("href=\"/guide/dsl/#elements\"")
 
       # Sidebar: every other real page is reachable from "guide/other"'s
       # own nav, using routing's canonical paths.
       check otherNormalized.contains("<nav id=\"docs-region-nav\" class=\"docs-nav\">")
-      check otherNormalized.contains("href=\"/guide/getting-started\"")
-      check otherNormalized.contains("href=\"/editor/overview\"")
+      check otherNormalized.contains("href=\"/guide/getting-started/\"")
+      check otherNormalized.contains("href=\"/editor/overview/\"")
 
       # Redirects/aliases: `renderRoute` extends `manifest` with the
       # real authored `aliases:` front matter itself (see `ssr.nim`),

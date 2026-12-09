@@ -9,6 +9,7 @@
 ## entry (`src/main_web.nim`) can resolve routes through the exact same
 ## code path instead of forking routing logic per target.
 
+import std/strutils
 import isonim/routing/match
 import ./content
 
@@ -101,6 +102,76 @@ proc normalizeRoutePath*(path: string): string =
   while p.len > 1 and p[^1] == '/':
     p = p[0 ..< p.len - 1]
   result = p
+
+proc routeUrl*(routePath: string): string =
+  ## The URL a page is published at, from its route: the route's path
+  ## followed by "/", with any `?query` or `#fragment` kept after the slash
+  ## ("/guide/dsl" -> "/guide/dsl/", "/api/async#effects" ->
+  ## "/api/async/#effects"). The root "/" and a path that already ends in
+  ## "/" are returned unchanged, so applying it twice is the same as once.
+  ## Anything that is not a root-relative path -- an absolute or
+  ## protocol-relative URL, a `mailto:` link, a same-page "#fragment", the
+  ## empty "no link" sentinel -- is returned unchanged too.
+  ##
+  ## A static build writes each page at `<route>/index.html`, and static
+  ## hosts answer the path without the slash with a redirect to the path
+  ## with it (Cloudflare Pages: 308, GitHub Pages: 301; see
+  ## https://developers.cloudflare.com/pages/configuration/serving-pages/).
+  ## So every link, canonical URL, sitemap entry and index the framework
+  ## emits names a page by this form, while the route itself
+  ## (`normalizeRoutePath`, `RouteEntry.canonicalPath`, manifest keys)
+  ## stays slashless. This is the one place a route becomes a URL; every
+  ## emitter calls it at the moment it emits the URL. See "Route Identity
+  ## and Page URLs" in specs/features/routing-and-state-management.org.
+  if routePath.len == 0 or routePath[0] != '/' or
+      (routePath.len > 1 and routePath[1] == '/'):
+    return routePath
+  var cut = routePath.len
+  for i, c in routePath:
+    if c in {'?', '#'}:
+      cut = i
+      break
+  if routePath[cut - 1] == '/':
+    return routePath
+  routePath[0 ..< cut] & "/" & routePath[cut .. ^1]
+
+proc isPageRoutePath*(path: string): bool =
+  ## Whether `path` (a root-relative path, without `?query` or
+  ## `#fragment`) names a page rather than a file: a page's route never
+  ## carries a file extension on its final segment, while a file (an image,
+  ## a download, an `.md` mirror) always does. The one place that rule is
+  ## drawn, for the link check (`references`) and for the content links
+  ## whose URL gets `routeUrl`'s trailing slash (`contentLinkUrl`). See
+  ## "Relative Links" in specs/features/cross-link-resolution-system.org.
+  if path.len == 0: return false
+  if path == "/": return true
+  let lastSlash = path.rfind('/')
+  let lastSeg = if lastSlash >= 0: path[lastSlash + 1 .. ^1] else: path
+  '.' notin lastSeg
+
+proc contentLinkUrl*(href: string; isRelative: bool): string =
+  ## The `href` a content link the author wrote renders with, from its
+  ## resolved target `href` and whether the authored target was relative.
+  ## A link resolved from a relative target (a `.md` page source, or a
+  ## relative path) that names a page renders the page's URL, its route
+  ## followed by "/" with any `#fragment` after the slash (`routeUrl`;
+  ## "/api/async#effects" -> "/api/async/#effects"). A link to a file keeps
+  ## its name (`isPageRoutePath`), and a link the author wrote absolute,
+  ## root-relative or as a same-page fragment is rendered as written.
+  ##
+  ## One rule for every link an author writes in content: inline links
+  ## (`markdown_view`) and the `href` of a card, hero button or standalone
+  ## button (`directive_links`), so a directive and an inline link to the
+  ## same target render the same URL. See "Relative Links" in
+  ## specs/features/cross-link-resolution-system.org.
+  if not isRelative or href.len == 0 or href[0] != '/':
+    return href
+  var cut = href.len
+  for i, c in href:
+    if c in {'?', '#'}:
+      cut = i
+      break
+  if isPageRoutePath(href[0 ..< cut]): routeUrl(href) else: href
 
 proc statusCode*(status: RouteStatus): int =
   ## Maps a typed `RouteStatus` to the real HTTP status code it stands

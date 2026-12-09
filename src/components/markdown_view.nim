@@ -19,6 +19,7 @@ import isonim/ssr/escape
 import isonim/content/markdown
 import isonim/content/highlight
 import isonim/content/prose
+import ../core/routes
 import ./component_registry
 import ./error_boundary
 import ./image_viewer
@@ -323,6 +324,12 @@ proc parseRichInlineTokens(tokens: seq[EmToken]): seq[RichInline] =
         result.add RichInline(kind: rikText, text: repeat(tok.delimChar, tok.count))
         inc i
 
+proc linkHref(s: InlineSpan): string =
+  ## The `href` an inline content link renders with: a relative link to a
+  ## page renders the page's URL, with its trailing "/"
+  ## (`routes.contentLinkUrl`, the rule directive links follow too).
+  contentLinkUrl(s.href, s.isRelative)
+
 # --- MockRenderer / browser tree mode -----------------------------------
 
 proc appendSingleSpan[R, E](r: R; parent: E; s: InlineSpan)
@@ -361,7 +368,7 @@ proc appendSingleSpan[R, E](r: R; parent: E; s: InlineSpan) =
     r.appendChild(parent, codeEl)
   of ikLink:
     let linkEl = r.createElement("a")
-    r.setAttribute(linkEl, "href", s.href)
+    r.setAttribute(linkEl, "href", linkHref(s))
     if s.title.len > 0: r.setAttribute(linkEl, "title", s.title)
     if s.children.len > 0: appendInlineSpans(r, linkEl, s.children)
     else: r.appendChild(linkEl, r.createTextNode(s.text))
@@ -872,7 +879,7 @@ proc singleSpanHtml(s: InlineSpan): string =
   of ikCode:
     "<code>" & escapeHtml(s.text) & "</code>"
   of ikLink:
-    "<a href=\"" & escapeAttr(s.href) & "\"" & titleAttribute(s.title) & ">" &
+    "<a href=\"" & escapeAttr(linkHref(s)) & "\"" & titleAttribute(s.title) & ">" &
       (if s.children.len > 0: spansHtml(s.children) else: escapeHtml(s.text)) & "</a>"
   of ikImage:
     renderImageFigureHtml(s.href, s.text, s.title)

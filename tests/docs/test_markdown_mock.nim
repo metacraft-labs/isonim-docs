@@ -45,7 +45,7 @@ suite "docs markdown ViewModel rendering -- MockRenderer (Tier 2, dual-target)":
 
     let a = findByTag(root, "a")
     require a != nil
-    check getAttribute(r, a, "href") == "/guide"
+    check getAttribute(r, a, "href") == "/guide/"
     check textContent(a) == "the guide"
 
     let img = findByTag(root, "img")
@@ -143,4 +143,4 @@ suite "docs markdown ViewModel rendering -- SSR string (Tier 2, dual-target)":
     let html = renderMarkdownBodyHtml(
       parseMarkdownBlocks("[A & B](./a-and-b.md)", "top.md"))
     check html.contains("A &amp; B")
-    check html.contains("href=\"/a-and-b\"")
+    check html.contains("href=\"/a-and-b/\"")

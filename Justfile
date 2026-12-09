@@ -87,6 +87,8 @@ docs-test-c:
     nim c -r tests/docs/test_directive_links_vm.nim
     nim c -r tests/docs/test_directive_link_targets.nim
     nim c -r tests/docs/test_linked_content_files.nim
+    nim c -r tests/docs/test_trailing_slash_urls.nim
+    nim c -r tests/docs/test_trailing_slash_client.nim
     nim c -r tests/docs/host_module_named_ssr/test_render_route_through_scaffold.nim
     nim c -r tests/tokens/test_token_css_emitter.nim
     nim c -r tests/docs/test_no_legacy_apis.nim
@@ -159,6 +161,7 @@ docs-test-js: tailwind-bootstrap
     nim js -r tests/docs/test_section_labels.nim
     nim js -r tests/docs/test_breadcrumb_section_links.nim
     nim js -r tests/docs/test_directive_links_vm.nim
+    nim js -r tests/docs/test_trailing_slash_client.nim
     nim js -r tests/test_markdown_ast_compat.nim
     # A C-target program, run here because it compiles a client entry with
     # `nim js`, which needs tailwind-bootstrap (this recipe's dependency).

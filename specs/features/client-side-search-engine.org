@@ -20,3 +20,19 @@ A fully functional, privacy-respecting client-side full-text search experience f
 - [ ] Matching search terms are visually highlighted within the preview result snippets
 - [ ] Index fetching is deferred until the first user interaction to minimize initial JS bundle size
 - [ ] Search scoring utilizes TF-IDF or BM25 to prioritize exact title matches over body matches
+
+* Result Links
+
+Each entry of the serialized search index (=search-index.<hash>.json=, and
+the bootstrap payload a server-rendered page embeds) carries its page's URL
+in =routePath=: the route followed by =/= (=/guide/x/=, the root =/=), with
+the base path in front when one is set. A result link, and the address the
+search box opens on Enter, are the page's URL too, whether the result comes
+from the fetched index, from an index the client builds or embeds itself, or
+from the search server. See "Route Identity and Page URLs" in
+=routing-and-state-management.org=.
+
+** Acceptance Criteria
+
+- [ ] Every =routePath= of the serialized index ends in =/=, with and without a base path
+- [ ] A search result links to its page's URL, ending in =/=

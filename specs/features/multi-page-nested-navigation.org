@@ -75,7 +75,8 @@ naming the section (Home > Section > Page), then the page itself. Home links
 to the site root and the page's own crumb is marked current and not linked.
 
 The section crumb links to the section's index page, the page whose route is
-the section's own route (=guide/index.md= is served at =/guide=). A section
+the section's own route (=guide/index.md= has the route =/guide= and is
+linked at its URL =/guide/=). A section
 does not need an index page: a directory of pages is a section either way.
 When the section has no index page, the section crumb is plain text, a
 =<span>= with the section's label and no link, because a link would lead to

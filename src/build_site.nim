@@ -41,7 +41,8 @@ type
     pageUrls*: seq[string]
       ## The canonical URL of every real (non-redirect) route, in the route
       ## manifest's order: exactly the `<loc>` list of the `sitemap.xml` the
-      ## build writes when it owns its root.
+      ## build writes when it owns its root. Each is the page's URL and ends
+      ## in "/" (`routes.routeUrl`).
     llmsTxt*: string
       ## The `llms.txt` index (`llmstxt.org`); empty unless `emitLlmsTxt`.
     llmsFullTxt*: string
@@ -231,7 +232,8 @@ proc collectMountWarnings*(cfg: DocsConfig): seq[string] =
 proc writeSitemapAndRobots(outDir: string; manifest: RouteManifest; cfg: DocsConfig;
                            rootFiles: ref HostRootFiles) =
   ## M6 deliverable 1: emit `sitemap.xml` (every real, non-redirect route
-  ## as an absolute URL derived from `cfg.baseUrl`) and a sensible default
+  ## as the page's absolute URL, `routes.routeUrl` joined onto `cfg.baseUrl`,
+  ## so every `<loc>` ends in "/") and a sensible default
   ## `robots.txt` (allow all + a `Sitemap:` line) into the output dir. A
   ## consumer-supplied `robots.txt` (copied verbatim from `publicDir`)
   ## wins: it is never overwritten. The sitemap lists the routes in the
@@ -244,7 +246,7 @@ proc writeSitemapAndRobots(outDir: string; manifest: RouteManifest; cfg: DocsCon
   for entry in manifest.entries:
     if entry.pageKind == pkRedirect:
       continue
-    entries.add sitemapEntry(cfg.baseUrl, entry.canonicalPath)
+    entries.add sitemapEntry(cfg.baseUrl, routeUrl(entry.canonicalPath))
   if not rootFiles.isNil:
     for e in entries:
       rootFiles.pageUrls.add e.loc

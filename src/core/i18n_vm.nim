@@ -240,16 +240,18 @@ proc buildHreflangAlternates*(catalog: LocaleCatalog; basePath: string;
   ## this page), plus a final `x-default` alternate pointing at the default
   ## locale -- the standard Google multi-locale signalling. Hrefs are absolute
   ## when `baseUrl` is set (via `config.joinSiteUrl`), root-relative otherwise,
-  ## exactly like the canonical URL. Empty when the catalog declares no
-  ## locales, so an un-internationalized page's `<head>` is unchanged.
+  ## exactly like the canonical URL, and like it name the page's URL, the
+  ## route followed by "/" (`routes.routeUrl`). Empty when the catalog
+  ## declares no locales, so an un-internationalized page's `<head>` is
+  ## unchanged.
   result = @[]
   if catalog.locales.len == 0: return
   for l in catalog.locales:
     result.add (localeHtmlLang(l),
-                joinSiteUrl(baseUrl, localeUrl(catalog, l.id, basePath)))
+                joinSiteUrl(baseUrl, routeUrl(localeUrl(catalog, l.id, basePath))))
   if catalog.defaultId.len > 0:
     result.add ("x-default",
-                joinSiteUrl(baseUrl, localeUrl(catalog, catalog.defaultId, basePath)))
+                joinSiteUrl(baseUrl, routeUrl(localeUrl(catalog, catalog.defaultId, basePath))))
 
 # --- Builders ----------------------------------------------------------
 

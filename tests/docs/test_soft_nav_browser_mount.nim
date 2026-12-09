@@ -4,7 +4,9 @@
 ## `hydrateRouteApp`): clicking an in-site `<a>` updates the DOM through
 ## the exact same `buildRouteApp` (hence the same `buildShellViewModel`/
 ## `buildNavigationViewModel` the SSR entry uses) and calls
-## `history.pushState` -- no document reload -- back/forward
+## `history.pushState` with the page's URL, its route followed by "/" (see
+## "Route Identity and Page URLs" in
+## specs/features/routing-and-state-management.org) -- no document reload -- back/forward
 ## (`popstate`) restores the prior route AND its saved scroll position,
 ## and a link explicitly marked external (a different-origin href, or an
 ## explicit `target`) is left completely alone (never intercepted, never
@@ -448,10 +450,10 @@ suite "docs JS soft SPA navigation (Tier 3, JS-target, M4 corrective deliverable
     setWindowScrollY(240)
 
     # --- in-site click: navigates, pushes state, no reload ---------------
-    let alphaLink = findAnchorByHref(Node(rootEl), "/guide/alpha")
+    let alphaLink = findAnchorByHref(Node(rootEl), "/guide/alpha/")
     dispatchClickEvent(alphaLink)
 
-    check windowPathnameNow() == "/guide/alpha"
+    check windowPathnameNow() == "/guide/alpha/"
     check childCount(Node(rootEl)) == 1
     block:
       let header = Node(rootEl).firstChild.firstChild.nextSibling
@@ -461,45 +463,45 @@ suite "docs JS soft SPA navigation (Tier 3, JS-target, M4 corrective deliverable
     check windowScrollYNow() == 0
 
     # --- external href: a different-origin link is NEVER intercepted -----
-    let betaLink = findAnchorByHref(Node(rootEl), "/guide/beta")
+    let betaLink = findAnchorByHref(Node(rootEl), "/guide/beta/")
     setAttribute(betaLink, "href", "https://example.com/")
     dispatchClickEvent(betaLink)
-    check windowPathnameNow() == "/guide/alpha" # unchanged
+    check windowPathnameNow() == "/guide/alpha/" # unchanged
     block:
       let header = Node(rootEl).firstChild.firstChild.nextSibling
       check ($header.firstChild.textContent) == mountedMarkdownPage("guide/alpha.md").title
 
     # --- explicit target: also never intercepted, even with an in-site href ---
-    setAttribute(betaLink, "href", "/guide/beta")
+    setAttribute(betaLink, "href", "/guide/beta/")
     setAttribute(betaLink, "target", "_blank")
     dispatchClickEvent(betaLink)
-    check windowPathnameNow() == "/guide/alpha" # still unchanged
+    check windowPathnameNow() == "/guide/alpha/" # still unchanged
     removeAttribute(betaLink, "target")
 
     # --- back/forward restore both the prior route and its own scroll ----
-    setWindowScrollY(150) # scrolled state on "/guide/alpha" just before leaving it
+    setWindowScrollY(150) # scrolled state on "/guide/alpha/" just before leaving it
     dispatchClickEvent(betaLink) # now a real in-site click: navigates for real
-    check windowPathnameNow() == "/guide/beta"
+    check windowPathnameNow() == "/guide/beta/"
     block:
       let header = Node(rootEl).firstChild.firstChild.nextSibling
       check ($header.firstChild.textContent) == mountedMarkdownPage("guide/beta.md").title
     check windowScrollYNow() == 0 # fresh forward nav starts at the top again
 
-    setWindowScrollY(77) # scrolled state on "/guide/beta" just before going back
+    setWindowScrollY(77) # scrolled state on "/guide/beta/" just before going back
 
     historyBack()
-    check windowPathnameNow() == "/guide/alpha"
+    check windowPathnameNow() == "/guide/alpha/"
     block:
       let header = Node(rootEl).firstChild.firstChild.nextSibling
       check ($header.firstChild.textContent) == mountedMarkdownPage("guide/alpha.md").title
-    check windowScrollYNow() == 150 # restored exactly what was saved leaving "/guide/alpha"
+    check windowScrollYNow() == 150 # restored exactly what was saved leaving "/guide/alpha/"
 
     historyForward()
-    check windowPathnameNow() == "/guide/beta"
+    check windowPathnameNow() == "/guide/beta/"
     block:
       let header = Node(rootEl).firstChild.firstChild.nextSibling
       check ($header.firstChild.textContent) == mountedMarkdownPage("guide/beta.md").title
-    check windowScrollYNow() == 77 # restored exactly what was saved leaving "/guide/beta"
+    check windowScrollYNow() == 77 # restored exactly what was saved leaving "/guide/beta/"
 
     # --- M4 corrective deliverable 3: prefetch on hover -------------------
     # "getting-started.md" hasn't been navigated to yet in this test, so
@@ -507,7 +509,7 @@ suite "docs JS soft SPA navigation (Tier 3, JS-target, M4 corrective deliverable
     # not one that just happened to already be true from an earlier real
     # navigation (as it would be for the alpha/beta pages exercised above).
     check not isMarkdownDocCached("getting-started.md")
-    let gettingStartedLink = findAnchorByHref(Node(rootEl), "/getting-started")
+    let gettingStartedLink = findAnchorByHref(Node(rootEl), "/getting-started/")
     dispatchMouseEnterEvent(gettingStartedLink)
     check isMarkdownDocCached("getting-started.md") # warmed by hover alone, before any click
 
@@ -516,7 +518,7 @@ suite "docs JS soft SPA navigation (Tier 3, JS-target, M4 corrective deliverable
     # loading indicator (wired around every swap by `swapRouteContent`)
     # ends up hidden again, not stuck visible.
     dispatchClickEvent(gettingStartedLink)
-    check windowPathnameNow() == "/getting-started"
+    check windowPathnameNow() == "/getting-started/"
     block:
       let header = Node(rootEl).firstChild.firstChild.nextSibling
       check ($header.firstChild.textContent) == mountedMarkdownPage("getting-started.md").title

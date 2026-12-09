@@ -107,8 +107,8 @@ suite "DocsConfig.mountedUnderHost -- root-only files go to the host (C-target)"
         check not fileExists(outDir / f)
 
       check files.pageUrls == @["https://example.test/docs/",
-                                "https://example.test/docs/guide/alpha",
-                                "https://example.test/docs/guide/beta"]
+                                "https://example.test/docs/guide/alpha/",
+                                "https://example.test/docs/guide/beta/"]
       check files.llmsTxt.contains("(https://example.test/docs/guide/alpha.md)")
       check files.llmsTxt.contains("(https://example.test/llms-full.txt)")
       check not files.llmsTxt.contains("/docs/llms-full.txt")

@@ -20,8 +20,8 @@ suite "real configured content graph":
     let rendered = renderRoute("/", work, manifest, host = host, strictRenderErrors = true)
     check rendered.status == 200
     check "<math " in rendered.html
-    check "href=\"/missing\"" in rendered.html
-    check "href=\"/absent\"" in rendered.html
+    check "href=\"/missing/\"" in rendered.html
+    check "href=\"/absent/\"" in rendered.html
     let issues = checkContentGraph(work, manifest, host = host)
     check issues.len == 2
     var targets = initHashSet[string]()
@@ -42,8 +42,8 @@ suite "real configured content graph":
     # No hooks means literal heading/table syntax in both rendering and checks.
     let plain = renderRoute("/", work, manifest, strictRenderErrors = true)
     check "<math " notin plain.html
-    check "href=\"/missing\"" notin plain.html
-    check "href=\"/absent\"" notin plain.html
+    check "href=\"/missing" notin plain.html
+    check "href=\"/absent" notin plain.html
     check checkContentGraph(work, manifest).len == 0
     validateContentGraph(work, manifest)
 
@@ -96,7 +96,7 @@ suite "real configured content graph":
     let output = work / "published"
     check buildSite(outDir = output, contentDir = work, host = configured) == 2
     check "<math " in readFile(output / "index.html")
-    check "href=\"/target#new-x\"" in readFile(output / "index.html")
+    check "href=\"/target/#new-x\"" in readFile(output / "index.html")
 
     # Explicit-link labels retain their literal semantics while containing math.
     writeFile(work / "index.md", "# Title\n\n[look $x$](target.md#missing)\n")
@@ -133,7 +133,7 @@ suite "real configured content graph":
     let rendered = renderRoute("/tutorial", work, manifest, host = host, strictRenderErrors = true)
     check rendered.status == 200
     check "<math " in rendered.html
-    check "href=\"/api#sym-hello\"" in rendered.html
+    check "href=\"/api/#sym-hello\"" in rendered.html
     check checkContentGraph(work, manifest, host = host).len == 0
     validateContentGraph(work, manifest, host = host)
     writeFile(work / "tutorial.md", "# Tutorial\n\n## $x$ [[sym:Absent]]\n")
@@ -149,7 +149,7 @@ suite "real configured content graph":
     let selected = buildManifestFromContent(work, includeDrafts = true)
     let rendered = renderRoute("/draft", work, selected, host = host, strictRenderErrors = true)
     check rendered.status == 200
-    check "href=\"/missing\"" in rendered.html
+    check "href=\"/missing/\"" in rendered.html
     let issues = checkContentGraph(work, selected, host = host)
     check issues.len == 1
     if issues.len == 1:
