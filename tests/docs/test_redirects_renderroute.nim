@@ -38,7 +38,7 @@ Body text.
 
       let (status, html) = renderRoute("/guide/old-dsl", fixtureDir, manifest)
       check status == 301
-      check normalizeHtml(html).contains("href=\"/guide/dsl\"")
+      check normalizeHtml(html).contains("href=\"/guide/dsl/\"")
 
   test "renderRoute still resolves the renamed page's own real route unchanged when an alias also exists":
     withFixtureDir:

@@ -17,6 +17,7 @@
 
 import isonim/ssr/escape
 import ../core/i18n_vm
+import ../core/routes
 
 const
   languageSwitcherClass* = "docs-language-switcher"
@@ -42,7 +43,7 @@ proc renderLanguageSwitcher*[R, E](r: R; vm: LanguageSwitcherViewModel): E =
   for opt in vm.options:
     let a = r.createElement("a")
     r.setAttribute(a, "class", languageOptionClass)
-    r.setAttribute(a, "href", opt.url)
+    r.setAttribute(a, "href", routeUrl(opt.url))
     r.setAttribute(a, "hreflang", opt.htmlLang)
     r.setAttribute(a, "lang", opt.htmlLang)
     if opt.current:
@@ -60,7 +61,7 @@ proc renderLanguageSwitcherHtml*(vm: LanguageSwitcherViewModel): string =
     escapeAttr(switcherLabel(vm)) & "\">"
   for opt in vm.options:
     result.add "<a class=\"" & languageOptionClass & "\" href=\"" &
-      escapeAttr(opt.url) & "\" hreflang=\"" & escapeAttr(opt.htmlLang) &
+      escapeAttr(routeUrl(opt.url)) & "\" hreflang=\"" & escapeAttr(opt.htmlLang) &
       "\" lang=\"" & escapeAttr(opt.htmlLang) & "\""
     if opt.current:
       result.add " aria-current=\"true\""

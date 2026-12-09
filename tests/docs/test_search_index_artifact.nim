@@ -63,7 +63,7 @@ suite "docs deferred search index artifact -- real SSG build (Tier 3-ish, C-targ
       var routes: seq[string] = @[]
       for e in parsed.entries: routes.add e.routePath
       check "/" in routes
-      check "/guide/alpha" in routes
+      check "/guide/alpha/" in routes
 
       # Every rendered page's overlay references the HASHED artifact, and
       # the index JSON is NOT inlined into the page HTML.

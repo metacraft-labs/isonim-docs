@@ -91,4 +91,4 @@ suite "docs renderRoute error handling -- HTTP 500 fallback + 404 nav (M6 delive
       # real link to the existing guide page, not an empty nav region.
       check n.contains("docs-nav-sidebar")
       check n.contains("docs-nav-item")
-      check n.contains("href=\"/guide/ok\"")
+      check n.contains("href=\"/guide/ok/\"")

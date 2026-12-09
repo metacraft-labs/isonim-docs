@@ -107,7 +107,7 @@ suite "docs authoring edge cases -- circular nav placement renders correctly (Ti
       let normalized = normalizeHtml(html)
       # The section crumb ("Guide") is a live link back to the very page
       # being rendered -- the intentional self-loop.
-      check normalized.contains("<a href=\"/guide\">Guide</a>")
+      check normalized.contains("<a href=\"/guide/\">Guide</a>")
       # The current-page crumb ("Guide Home") renders as the non-link
       # aria-current marker, not a second copy of the same link.
       check normalized.contains("aria-current=\"page\">Guide Home</span>")

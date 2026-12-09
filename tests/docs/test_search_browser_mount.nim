@@ -427,7 +427,7 @@ suite "docs JS live search (Tier 3, JS-target)":
     check classOf(liAt(list, 1)).contains(searchResultActiveClass)
     # All three pages tie on a single summary-only "fixture" match; the tie
     # breaks alphabetically by routePath, so index 1 is "/guide/alpha".
-    check attrOf(liAt(list, 1).firstChild, "href") == "/guide/alpha"
+    check attrOf(liAt(list, 1).firstChild, "href") == "/guide/alpha/"
 
     dispatchKeydownEvent(inputEl, "ArrowUp")
     list = wrapper.firstChild

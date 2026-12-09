@@ -123,3 +123,27 @@ let miss = matchRoute(manifest, "/does/not/exist")
 doAssert miss.entry.pageKind == pkNotFound
 doAssert statusCode(miss.entry.status) == 404
 ```
+
+## Routes and page URLs
+
+A route such as `/guide/intro` is a page's identity: the manifest and the
+navigation are keyed by it. The address a page is
+published at is its **URL**, the route followed by `/`. The static build
+writes each page as `<route>/index.html`, and static hosts (GitHub Pages,
+Cloudflare Pages) answer `/guide/intro` with a redirect to
+`/guide/intro/`, so every link, canonical URL, sitemap entry and search
+result names the page by `/guide/intro/` and costs the reader no redirect.
+`routeUrl` makes that one conversion; the root stays `/`, an anchor goes
+after the slash, and anything that is not a site path is left alone:
+
+```nim runnable
+import core/routes
+
+doAssert routeUrl("/guide/intro") == "/guide/intro/"
+doAssert routeUrl("/guide/intro#setup") == "/guide/intro/#setup"
+doAssert routeUrl("/") == "/"
+doAssert routeUrl("https://example.com/x") == "https://example.com/x"
+```
+
+Files keep their names: stylesheets, scripts, the search index and the
+`.md` mirrors of pages are linked without a slash.

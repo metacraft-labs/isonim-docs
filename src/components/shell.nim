@@ -365,8 +365,8 @@ proc renderSiteFrame*[R, E](r: R; vm: SiteShellViewModel): E =
     r.appendChild(redirectDiv, r.createTextNode("This page has moved to "))
     let a = r.createElement("a")
     r.setAttribute(a, "class", redirectLinkClass)
-    r.setAttribute(a, "href", vm.redirectTo)
-    r.appendChild(a, r.createTextNode(vm.redirectTo))
+    r.setAttribute(a, "href", routeUrl(vm.redirectTo))
+    r.appendChild(a, r.createTextNode(routeUrl(vm.redirectTo)))
     r.appendChild(redirectDiv, a)
     r.appendChild(mainEl, redirectDiv)
   else:
@@ -408,8 +408,8 @@ proc renderSiteFrameHtml*(vm: SiteShellViewModel): string =
          "<div class=\"" & notFoundClass & "\">Page not found</div>"
        elif vm.pageKind == pkRedirect:
          "<div class=\"" & redirectClass & "\">This page has moved to " &
-           "<a class=\"" & redirectLinkClass & "\" href=\"" & escapeAttr(vm.redirectTo) & "\">" &
-           escapeHtml(vm.redirectTo) & "</a></div>"
+           "<a class=\"" & redirectLinkClass & "\" href=\"" & escapeAttr(routeUrl(vm.redirectTo)) & "\">" &
+           escapeHtml(routeUrl(vm.redirectTo)) & "</a></div>"
        else:
          "<div class=\"" & bodyClass & "\">" & escapeHtml(vm.bodyText) & "</div>") &
     "</main>" &

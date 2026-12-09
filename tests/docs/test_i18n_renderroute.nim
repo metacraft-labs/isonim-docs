@@ -35,7 +35,7 @@ suite "docs i18n -- renderRoute wiring (Tier 3, C-target)":
     check "<html lang=\"en\">" in html
     # hreflang alternates for both locales + x-default, in <head>.
     check "hreflang=\"en\"" in html
-    check "<link rel=\"alternate\" hreflang=\"de-DE\" href=\"/de/guide/alpha\" />" in html
+    check "<link rel=\"alternate\" hreflang=\"de-DE\" href=\"/de/guide/alpha/\" />" in html
     check "hreflang=\"x-default\"" in html
     # en has no override for the label key beyond "Language" -> default caption.
     check "aria-label=\"Language\"" in html
@@ -48,7 +48,7 @@ suite "docs i18n -- renderRoute wiring (Tier 3, C-target)":
     check "aria-label=\"Sprache\"" in html          # translated switcher caption
     check "aria-current=\"true\"" in html            # the current (de) option
     # the switcher's en option links back to the canonical unprefixed page.
-    check "href=\"/guide/alpha\"" in html
+    check "href=\"/guide/alpha/\"" in html
     # hreflang alternates are still emitted on the localized page.
     check "hreflang=\"de-DE\"" in html
 

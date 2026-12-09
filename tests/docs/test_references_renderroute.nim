@@ -45,8 +45,8 @@ See [the DSL guide](./dsl.md) and its [elements section](./dsl.md#elements) dire
       let (status, html) = renderRoute("/guide/other", fixtureDir, manifest)
       check status == 200
       let normalized = normalizeHtml(html)
-      check normalized.contains("href=\"/guide/dsl\"")
-      check normalized.contains("href=\"/guide/dsl#elements\"")
+      check normalized.contains("href=\"/guide/dsl/\"")
+      check normalized.contains("href=\"/guide/dsl/#elements\"")
 
 suite "docs references -- checkContentGraph over a real fixture content dir (Tier 3, C-target)":
   test "a fully cross-linked real fixture graph has no reference issues":

@@ -105,8 +105,8 @@ suite "docs SSR renderRoute -- symbol reference pages (Tier 3, C-target)":
       # a valid [[sym:...]] rewrites to a real link to the symbol anchor on
       # the symbol-reference route
       check normalized.contains(
-        "<a class=\"docs-md-symref\" href=\"/api/vecmath#sym-Vec2.len2\"><code>Vec2.len2</code></a>")
-      check normalized.contains("href=\"/api/vecmath#sym-Vec2\"")
+        "<a class=\"docs-md-symref\" href=\"/api/vecmath/#sym-Vec2.len2\"><code>Vec2.len2</code></a>")
+      check normalized.contains("href=\"/api/vecmath/#sym-Vec2\"")
 
   test "an unknown [[sym:...]] is flagged by validateContentGraph with provenance":
     withFixtureDir:

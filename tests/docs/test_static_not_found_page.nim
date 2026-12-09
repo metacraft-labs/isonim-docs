@@ -57,7 +57,7 @@ suite "buildSite writes the not-found page as 404.html (C-target)":
       check html.contains("<div class=\"docs-not-found\">Page not found</div>")
       # The site frame and its navigation, like every page.
       check html.contains("class=\"docs-frame\"")
-      check html.contains("href=\"/guide/alpha\"")
+      check html.contains("href=\"/guide/alpha/\"")
       # It links the hashed, purged stylesheet the pages link...
       let css = stylesheetHref(html)
       check css.startsWith("/assets/style.") and css != "/assets/style.css"
@@ -76,7 +76,7 @@ suite "buildSite writes the not-found page as 404.html (C-target)":
       check buildSite(outDir = outDir, contentDir = fixtureDir / "content",
                       assetsDir = fixtureDir / "no-assets", cfg = siteConfig("/docs")) == 2
       let html = readFile(outDir / "404.html")
-      check html.contains("href=\"/docs/guide/alpha\"")
+      check html.contains("href=\"/docs/guide/alpha/\"")
       check stylesheetHref(html).startsWith("/docs/assets/style.")
 
   test "rendering the not-found page is not reported as a build warning":
@@ -138,7 +138,7 @@ suite "buildSite writes the not-found page as 404.html (C-target)":
                                                 buildManifestFromContent(contentDir), siteConfig())
         check status == 404
         check html.contains("<div class=\"docs-not-found\">Page not found</div>")
-        check html.contains("href=\"/guide/alpha\"")
+        check html.contains("href=\"/guide/alpha/\"")
       )
       # The render was logged, so the capture is live; the miss was not.
       check captured.contains("docs_route_rendered")

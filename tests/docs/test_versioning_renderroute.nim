@@ -40,7 +40,7 @@ suite "docs versioning -- renderRoute wiring (Tier 3, C-target)":
     check "Guide X (latest)" notin html
     check versionBannerClass in html   # outdated banner rendered
     check "not the latest" in html
-    check ("href=\"/guide/x\"" in html) # banner/selector link back to latest
+    check ("href=\"/guide/x/\"" in html) # banner/selector link back to latest
 
   test "an unknown version prefix 404s instead of leaking latest content":
     let (status, html) = renderRoute("/v9.9/guide/x", siteDir, versions = catalog())

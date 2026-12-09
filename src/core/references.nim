@@ -88,16 +88,11 @@ proc isPageHref(routePart: string): bool =
   ## Whether `routePart` (the part of a normalized href before any
   ## `#fragment`) looks like a docs page route rather than a static
   ## asset reference -- routes never carry a file extension on their
-  ## final segment, assets (images, downloads, ...) always do. Asset
-  ## references are out of this module's scope (there is no asset graph
-  ## to validate them against yet), so this is the one place that
-  ## distinction is drawn rather than threading a second field through
-  ## `InlineSpan`.
-  if routePart.len == 0: return false
-  if routePart == "/": return true
-  let lastSlash = routePart.rfind('/')
-  let lastSeg = if lastSlash >= 0: routePart[lastSlash + 1 .. ^1] else: routePart
-  '.' notin lastSeg
+  ## final segment, assets (images, downloads, ...) always do. The rule
+  ## itself is `routes.isPageRoutePath`, shared with the renderer that
+  ## gives a page link its URL, so a link this check treats as a page is
+  ## the link that renders with the page's trailing slash.
+  isPageRoutePath(routePart)
 
 proc splitLinkTarget(href: string): tuple[path, fragment: string] =
   ## Splits a normalized href into the path it names and its `#fragment`

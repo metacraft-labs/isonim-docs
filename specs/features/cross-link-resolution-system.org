@@ -40,7 +40,11 @@ The resolved path is one of:
   =../downloads/sample.zip=).
 
 The build serves the link at the resolved path (with the base path in front
-of it, when one is set). For a page, that is the page's route. For a file,
+of it, when one is set). For a page, the rendered link names the page's URL,
+its route followed by =/=, with the link's =#fragment= after the slash
+(=./async.md#effects= in =api/index.md= renders =/api/async/#effects=; see
+"Route Identity and Page URLs" in =routing-and-state-management.org=). The
+link check compares the route, without the slash. For a file,
 =buildSite= copies the file from the content directory into its output
 directory at the resolved path, so the URL the rendered link names is the URL
 the file is served at:
@@ -101,3 +105,4 @@ graph does not know. Images are not links and are not part of this check.
 - [ ] A relative link that climbs above the content root and names no page or file once resolved is reported
 - [ ] A static build writes every content file a published page links to at the path the rendered link names, with or without a base path
 - [ ] A static build writes no content file that no published page links to
+- [ ] A relative link to a page renders the page's URL, ending in =/= before any =#fragment=; a relative link to a file renders the file's path unchanged

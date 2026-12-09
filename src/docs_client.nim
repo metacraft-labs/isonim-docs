@@ -20,6 +20,7 @@ when not defined(js):
 import std/[strutils, tables]
 import isonim/web/dom_api
 import isonim/web/web_renderer
+import ./core/routes
 import ./core/search_vm
 import ./core/theme_vm
 import ./components/markdown_view
@@ -322,7 +323,7 @@ proc wireSearchById*(r: WebRenderer; index: SearchIndex;
     of "Enter":
       let selected = selectedResult(vm)
       if selected.routePath.len > 0:
-        navigateTo(cstring(selected.routePath))
+        navigateTo(cstring(routeUrl(selected.routePath)))
     of "Escape":
       clearInputValue(inputEl)
       vm = setQuery(vm, index, "")

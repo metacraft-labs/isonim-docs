@@ -18,6 +18,7 @@
 
 import isonim/ssr/escape
 import ../core/tutorial_vm
+import ../core/routes
 
 const
   tutLayoutClass* = "docs-tutorial"
@@ -97,14 +98,14 @@ proc renderSeriesNav[R, E](r: R; vm: TutorialViewModel): E =
     let a = r.createElement("a")
     r.setAttribute(a, "class", tutPrevClass)
     r.setAttribute(a, "rel", "prev")
-    r.setAttribute(a, "href", vm.prev.routePath)
+    r.setAttribute(a, "href", routeUrl(vm.prev.routePath))
     r.appendChild(a, r.createTextNode("← " & vm.prev.title))
     r.appendChild(nav, a)
   if vm.next.present:
     let a = r.createElement("a")
     r.setAttribute(a, "class", tutNextClass)
     r.setAttribute(a, "rel", "next")
-    r.setAttribute(a, "href", vm.next.routePath)
+    r.setAttribute(a, "href", routeUrl(vm.next.routePath))
     r.appendChild(a, r.createTextNode(vm.next.title & " →"))
     r.appendChild(nav, a)
   nav
@@ -164,10 +165,10 @@ proc seriesNavHtml(vm: TutorialViewModel): string =
   result = "<nav class=\"" & tutSeriesNavClass & "\" aria-label=\"Tutorial series\">"
   if vm.prev.present:
     result.add "<a class=\"" & tutPrevClass & "\" rel=\"prev\" href=\"" &
-      escapeAttr(vm.prev.routePath) & "\">" & escapeHtml("← " & vm.prev.title) & "</a>"
+      escapeAttr(routeUrl(vm.prev.routePath)) & "\">" & escapeHtml("← " & vm.prev.title) & "</a>"
   if vm.next.present:
     result.add "<a class=\"" & tutNextClass & "\" rel=\"next\" href=\"" &
-      escapeAttr(vm.next.routePath) & "\">" & escapeHtml(vm.next.title & " →") & "</a>"
+      escapeAttr(routeUrl(vm.next.routePath)) & "\">" & escapeHtml(vm.next.title & " →") & "</a>"
   result.add "</nav>"
 
 proc renderTutorialHtml*(vm: TutorialViewModel): string =

@@ -599,7 +599,7 @@ proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex;
     of "Enter":
       let selected = selectedResult(vm)
       if selected.routePath.len > 0:
-        navigateTo(cstring(selected.routePath))
+        navigateTo(cstring(routeUrl(selected.routePath)))
     else:
       discard
 
@@ -766,7 +766,7 @@ proc wireSearchOverlay[R](r: R; frame: Node; sectionLabels: Table[string, string
     of "Enter":
       let selected = selectedResult(vm)
       if selected.routePath.len > 0:
-        navigateTo(cstring(selected.routePath))
+        navigateTo(cstring(routeUrl(selected.routePath)))
     else: discard
 
   r.addEventListener(inputEl, "input", onInput)
@@ -1203,7 +1203,11 @@ proc navigateSoft(rootEl: Element; manifest: RouteManifest; cfg: DocsConfig;
   if path == softNavCurrentPath: return
   saveScrollForCurrentPath()
   swapRouteContent(rootEl, manifest, cfg, path)
-  historyPushState(cstring(path))
+  ## The history entry records the page's URL (the route followed by "/",
+  ## `routes.routeUrl`), the address the static build serves the page at;
+  ## `path` itself stays the route, which is what `matchRoute`, the
+  ## current-route check and the saved scroll positions are keyed by.
+  historyPushState(cstring(routeUrl(path)))
   scrollWindowTo(0, 0) ## a fresh forward navigation starts at the top,
     ## same convention every mainstream SPA router uses; the prior page's
     ## own scroll position was just saved above, for when the user comes

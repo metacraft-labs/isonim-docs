@@ -19,6 +19,7 @@ import isonim/ssr/escape
 import isonim/content/markdown
 import isonim/content/highlight
 import isonim/content/prose
+import ../core/routes
 import ./component_registry
 import ./error_boundary
 import ./image_viewer
@@ -323,6 +324,25 @@ proc parseRichInlineTokens(tokens: seq[EmToken]): seq[RichInline] =
         result.add RichInline(kind: rikText, text: repeat(tok.delimChar, tok.count))
         inc i
 
+proc linkHref(s: InlineSpan): string =
+  ## The `href` a content link renders with. A link the parser resolved from
+  ## a relative target (`isRelative`: a `.md` page source, or a relative
+  ## path) that names a page renders the page's URL, its route followed by
+  ## "/" with any `#fragment` after the slash (`routes.routeUrl`;
+  ## "/api/async#effects" -> "/api/async/#effects"). A link to a file keeps
+  ## its name, and a link the author wrote absolute, root-relative or as a
+  ## same-page fragment is rendered as written. The page/file rule is the
+  ## link check's own (`routes.isPageRoutePath`). See "Relative Links" in
+  ## specs/features/cross-link-resolution-system.org.
+  if not s.isRelative or s.href.len == 0 or s.href[0] != '/':
+    return s.href
+  var cut = s.href.len
+  for i, c in s.href:
+    if c in {'?', '#'}:
+      cut = i
+      break
+  if isPageRoutePath(s.href[0 ..< cut]): routeUrl(s.href) else: s.href
+
 # --- MockRenderer / browser tree mode -----------------------------------
 
 proc appendSingleSpan[R, E](r: R; parent: E; s: InlineSpan)
@@ -361,7 +381,7 @@ proc appendSingleSpan[R, E](r: R; parent: E; s: InlineSpan) =
     r.appendChild(parent, codeEl)
   of ikLink:
     let linkEl = r.createElement("a")
-    r.setAttribute(linkEl, "href", s.href)
+    r.setAttribute(linkEl, "href", linkHref(s))
     if s.title.len > 0: r.setAttribute(linkEl, "title", s.title)
     if s.children.len > 0: appendInlineSpans(r, linkEl, s.children)
     else: r.appendChild(linkEl, r.createTextNode(s.text))
@@ -872,7 +892,7 @@ proc singleSpanHtml(s: InlineSpan): string =
   of ikCode:
     "<code>" & escapeHtml(s.text) & "</code>"
   of ikLink:
-    "<a href=\"" & escapeAttr(s.href) & "\"" & titleAttribute(s.title) & ">" &
+    "<a href=\"" & escapeAttr(linkHref(s)) & "\"" & titleAttribute(s.title) & ">" &
       (if s.children.len > 0: spansHtml(s.children) else: escapeHtml(s.text)) & "</a>"
   of ikImage:
     renderImageFigureHtml(s.href, s.text, s.title)

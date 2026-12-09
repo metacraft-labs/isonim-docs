@@ -35,7 +35,7 @@ suite "docs SEO head emission -- OG/Twitter/canonical/JSON-LD (M6 deliverable 1,
 
     # Canonical <link>, absolute from the consumer-supplied baseUrl.
     check html.contains(
-      "<link rel=\"canonical\" href=\"https://docs.example.com/guide/getting-started\" />")
+      "<link rel=\"canonical\" href=\"https://docs.example.com/guide/getting-started/\" />")
 
     # OpenGraph.
     check html.contains(
@@ -43,7 +43,7 @@ suite "docs SEO head emission -- OG/Twitter/canonical/JSON-LD (M6 deliverable 1,
     check html.contains("<meta property=\"og:description\" content=\"Learn the basics.\" />")
     check html.contains("<meta property=\"og:type\" content=\"article\" />")
     check html.contains(
-      "<meta property=\"og:url\" content=\"https://docs.example.com/guide/getting-started\" />")
+      "<meta property=\"og:url\" content=\"https://docs.example.com/guide/getting-started/\" />")
     check html.contains("<meta property=\"og:site_name\" content=\"IsoNim Docs\" />")
 
     # Twitter card.
@@ -58,7 +58,7 @@ suite "docs SEO head emission -- OG/Twitter/canonical/JSON-LD (M6 deliverable 1,
     check html.contains("\"@type\":\"TechArticle\"")
     check html.contains("\"headline\":\"Getting Started — IsoNim Docs\"")
     check html.contains("\"description\":\"Learn the basics.\"")
-    check html.contains("\"url\":\"https://docs.example.com/guide/getting-started\"")
+    check html.contains("\"url\":\"https://docs.example.com/guide/getting-started/\"")
 
     # The pre-M6 description meta + stylesheet link are still the first of
     # their kind, unchanged.
@@ -102,8 +102,8 @@ suite "docs SEO head emission -- OG/Twitter/canonical/JSON-LD (M6 deliverable 1,
     let cfg2 = DocsConfig(siteTitle: "Docs", siteDescription: "D", stylesheetHref: "/s.css")
     let head = buildDocumentHead(RouteMeta(title: "X", description: "Y"), cfg2, "/guide/x")
     let html = renderDocumentHeadHtml(head)
-    check html.contains("<link rel=\"canonical\" href=\"/guide/x\" />")
-    check html.contains("<meta property=\"og:url\" content=\"/guide/x\" />")
+    check html.contains("<link rel=\"canonical\" href=\"/guide/x/\" />")
+    check html.contains("<meta property=\"og:url\" content=\"/guide/x/\" />")
 
   test "jsonLdString escapes '<' so a value can't break out of the <script> block":
     check jsonLdString("</script><b>x").contains("\\u003c/script")
@@ -133,7 +133,7 @@ when not defined(js):
         let sitemap = readFile(outDir / "sitemap.xml")
         check sitemap.contains("<urlset")
         check sitemap.contains("<loc>https://example.com/</loc>")
-        check sitemap.contains("<loc>https://example.com/guide/dsl</loc>")
+        check sitemap.contains("<loc>https://example.com/guide/dsl/</loc>")
 
         check fileExists(outDir / "robots.txt")
         let robots = readFile(outDir / "robots.txt")

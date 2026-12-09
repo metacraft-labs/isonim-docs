@@ -95,7 +95,7 @@ suite "DocsConfig.mountedUnderHost -- host links keep the URL the configuration 
         check not html.contains("href=\"/docs/about\"")
         # Docs URLs: prefixed.
         check html.contains("src=\"/docs/assets/logo.svg\"")
-        check html.contains("href=\"/docs/guide/alpha\"")
+        check html.contains("href=\"/docs/guide/alpha/\"")
         check html.contains("rel=\"stylesheet\" href=\"/docs/assets/style.")
       # The content link back to the docs root (`../index.md`) is a docs URL.
       check readFile(outDir / "guide" / "alpha" / "index.html").contains("href=\"/docs/\"")

@@ -34,9 +34,9 @@ suite "docs_scaffold re-exports the server render (C-target)":
                                      versions = VersionCatalog(), locales = LocaleCatalog(),
                                      translations = TranslationTable(), host = PluginHost())
     check status == 200
-    check html.contains("href=\"/guide/beta\"")
+    check html.contains("href=\"/guide/beta/\"")
     let mounted = applyBasePathHtml(html, normalizeBasePath(cfg.basePath))
-    check mounted.contains("href=\"/docs/guide/beta\"")
+    check mounted.contains("href=\"/docs/guide/beta/\"")
 
   test "an unknown path renders the typed not-found page with status 404":
     let (status, html) = renderRoute("/no/such/page", fixtureContent,

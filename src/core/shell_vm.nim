@@ -137,14 +137,16 @@ proc buildDocumentHead*(meta: RouteMeta; cfg: DocsConfig;
   ## Metadata hook: a route's typed `RouteMeta` drives the document
   ## head, falling back to the site-wide config for whichever fields the
   ## route itself doesn't set. `routePath` (the route's canonical path) is
-  ## joined with `cfg.baseUrl` into the absolute canonical/OpenGraph URL
-  ## (M6 deliverable 1); it defaults to "" so pre-M6 call sites keep
-  ## compiling -- they simply get a root-relative canonical URL.
+  ## turned into the page's URL (`routes.routeUrl`, the route followed by
+  ## "/") and joined with `cfg.baseUrl` into the absolute canonical/OpenGraph
+  ## URL (M6 deliverable 1), which the JSON-LD `url` repeats; it defaults to
+  ## "" so pre-M6 call sites keep compiling -- they simply get a
+  ## root-relative canonical URL of the root.
   let description = if meta.description.len > 0: meta.description else: cfg.siteDescription
   result = DocumentHead(title: formatPageTitle(meta.title, cfg.siteTitle),
                description: description, stylesheetHref: cfg.stylesheetHref,
                siteName: cfg.siteTitle,
-               canonicalUrl: joinSiteUrl(cfg.baseUrl, routePath),
+               canonicalUrl: joinSiteUrl(cfg.baseUrl, routeUrl(routePath)),
                ogType: "article", alternates: alternates)
   result.jsonLd = buildJsonLd(result)
 
