@@ -13,8 +13,10 @@ when defined(js):
 import std/[os, strutils, tables]
 import chronicles
 import isonim/ssr/renderer
+import isonim/ssr/escape
 import ./core/content
 import ./core/config
+import ./core/base_path
 import ./core/routes
 import ./core/shell_vm
 import ./core/llms_txt
@@ -52,11 +54,17 @@ const notFoundProbePath* = "/\x00not-found"
   ## that matches any path (a parameter route) has no not-found page, and
   ## rendering this path then gives that route's page instead.
 
-proc htmlOpenTag(htmlLang: string): string =
+proc htmlOpenTag(htmlLang, basePath: string): string =
   ## The document `<html>` open tag, carrying `lang="xx"` when i18n resolved a
-  ## locale (M10 deliverable 3) and the bare `<html>` otherwise -- so an
-  ## un-internationalized page is byte-for-byte unchanged.
-  if htmlLang.len > 0: "<html lang=\"" & htmlLang & "\">" else: "<html>"
+  ## locale and, under a base path, the normalized base
+  ## path in `base_path.basePathAttr`, which the static client reads to give
+  ## the URLs it produces the same base path. A page with neither is the bare
+  ## `<html>`, byte-for-byte unchanged.
+  result = "<html"
+  if htmlLang.len > 0: result.add " lang=\"" & htmlLang & "\""
+  let base = normalizeBasePath(basePath)
+  if base.len > 0: result.add " " & basePathAttr & "=\"" & escapeAttr(base) & "\""
+  result.add ">"
 
 proc renderPath(path: string; contentDir: string; manifest: RouteManifest;
                 cfg: DocsConfig; versions: VersionCatalog; locales: LocaleCatalog;
@@ -147,7 +155,7 @@ proc renderPath(path: string; contentDir: string; manifest: RouteManifest;
   # --- i18n derived chrome/head (M10 deliverable 3) ---
   let curLocale = localeInfo(locales, lres.localeId)
   let htmlLang = if localeOn: localeHtmlLang(curLocale) else: ""
-  let htmlOpen = htmlOpenTag(htmlLang)
+  let htmlOpen = htmlOpenTag(htmlLang, cfg.basePath)
   # The language switcher is built over the LOCALE-stripped page path
   # (`lres.basePath`, still version-prefixed if any) so switching locale keeps
   # the reader on the same page/version. Its caption is translated via the

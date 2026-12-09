@@ -43,6 +43,7 @@ import ./hydrating_renderer
 import ./core/content
 import ./core/content_embed
 import ./core/config
+import ./core/base_path
 import ./core/routes
 import ./core/shell_vm
 import isonim/content/markdown
@@ -66,6 +67,7 @@ import ./components/api_reference
 import ./components/api_reference_page
 import ./components/symbol_reference
 import ./components/symbol_reference_page
+import ./client_base_path
 
 const embeddedContent = embedContentDir(currentSourcePath().parentDir() / "../tests/fixtures/mini-site")
 const embeddedApiSpecs = embedContentDir(currentSourcePath().parentDir() / "../tests/fixtures/mini-site", ".yaml")
@@ -549,7 +551,8 @@ proc wireNavDrawer[R](r: R; frame: Node) =
   r.addEventListener(bodyEl, "keydown", onBodyKeydown)
 
 proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex;
-                                sectionLabels: Table[string, string]) =
+                                sectionLabels: Table[string, string];
+                                basePath: string) =
   ## Finds the search box's own `<input>`/results-wrapper inside `frame`
   ## by the exact same structural path `components/shell.renderSiteFrame`
   ## / `components/markdown_page.renderMarkdownPage` always build it at
@@ -565,6 +568,10 @@ proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex;
   ## re-rendering only the results wrapper in place
   ## (`search_view.renderSearchResultsContent`) on every keystroke/arrow
   ## press, so the `<input>` itself, and its focus, never gets torn down.
+  ## `index` holds routes, so under a base path (`basePath`, normalized) the
+  ## result links get it like every link of the frame
+  ## (`client_base_path.applyBasePathToTree`) and Enter opens
+  ## `base_path.pageUrl`, the page's address under it.
   let headerNode = frame.firstChild.nextSibling ## skip link is frame's real first child
   if headerNode.isNodeNil: return
   let titleNode = headerNode.firstChild
@@ -583,6 +590,7 @@ proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex;
   proc rerenderResults() =
     r.clearChildren(resultsWrapperEl)
     r.appendChild(resultsWrapperEl, renderSearchResultsContent[R, Node](r, vm, sectionLabels))
+    applyBasePathToTree(resultsWrapperNode, basePath)
 
   proc onInput(ev: Event) =
     vm = setQuery(vm, index, $getInputValue(inputEl))
@@ -599,7 +607,7 @@ proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex;
     of "Enter":
       let selected = selectedResult(vm)
       if selected.routePath.len > 0:
-        navigateTo(cstring(routeUrl(selected.routePath)))
+        navigateTo(cstring(pageUrl(selected.routePath, basePath)))
     else:
       discard
 
@@ -764,6 +772,10 @@ proc wireSearchOverlay[R](r: R; frame: Node; sectionLabels: Table[string, string
       vm = moveCursor(vm, -1)
       rerender()
     of "Enter":
+      ## The fetched index (and the search server) carries each page's
+      ## address, which the build already wrote with the base path
+      ## (`build_site`'s `applyBasePathSearchIndex`), so it is opened as it
+      ## is: `routeUrl` only adds a missing "/", never a second base path.
       let selected = selectedResult(vm)
       if selected.routePath.len > 0:
         navigateTo(cstring(routeUrl(selected.routePath)))
@@ -885,6 +897,10 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
   ## defaults to the framework's own content-agnostic `docsConfig()`
   ## (M1 corrective deliverable 3); a real site passes its own
   ## `DocsConfig` explicitly.
+  ## A site mounted under a host with a base path marks the host's links in
+  ## `footerHtml`, as `ssr.renderRoute` does, so the base-path pass below
+  ## keeps their URLs (`config.withHostLinksMarked`).
+  let cfg = withHostLinksMarked(cfg)
   let aliasEntries = buildAliasRouteEntries(manifest, loadEmbeddedContentEntry)
   let entry = matchRoute(withAliasRedirects(manifest, aliasEntries), path).entry
   if entry.pageKind == pkMarkdown:
@@ -900,7 +916,8 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     ## lock-step with `ssr.renderRoute` so JS mount and SSR agree per page.
     let minimal = contentEntry.front.layout == "minimal"
     result = renderMarkdownPage[R, Node](r, title, doc.blocks, navigation,
-      serverSearch = cfg.search, siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, minimal = minimal)
+      serverSearch = cfg.search, siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, minimal = minimal,
+      hostLinks = marksHostLinks(cfg))
   elif entry.pageKind == pkSymbolReference:
     ## M8 deliverable 1: the JS mount counterpart to `ssr.renderRoute`'s
     ## `pkSymbolReference` branch, kept in lock-step -- ingest the
@@ -941,10 +958,17 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
       sectionLabels = cfg.sectionLabels)
     let vm = buildShellViewModel(entry, cfg, loadEmbeddedPage, navigation)
     result = renderSiteFrame[R, Node](r, vm)
+  ## The tree is rendered from route-space ViewModels, as the server renders
+  ## the page before the build's base-path pass; under `cfg.basePath` it
+  ## gets the same pass here, before anything reads its URLs (the overlay's
+  ## index URL below, the soft-nav links later). A hydrated tree needs it
+  ## too: hydration writes the client's attribute values over the SSR ones.
+  let base = normalizeBasePath(cfg.basePath)
+  applyBasePathToTree(result, base)
   ## Result badges follow the mounted config's section labels, as the
   ## sidebar does (`search_view.searchBadgeLabel`).
   wireSearchInteractivity(r, result, buildSearchIndex(manifest, loadEmbeddedContentEntry),
-                          cfg.sectionLabels)
+                          cfg.sectionLabels, base)
   wireSearchOverlay(r, result, cfg.sectionLabels)
   wireThemeToggle(r, result)
   wireTabsInteractivity(r, result)
@@ -1032,7 +1056,7 @@ proc isInSiteHref(href: string): bool =
 proc anchorHref(a: Element): string =
   if hasAttribute(a, "href"): $getAttribute(a, "href") else: ""
 
-proc qualifiesForSoftNav(a: Element): bool =
+proc qualifiesForSoftNav(a: Element; base: string): bool =
   ## Shared eligibility check for both click-interception (`onClick`
   ## below) and prefetch triggers (M4 corrective deliverable 3's hover/
   ## viewport wiring) -- a link the click handler would never intercept
@@ -1041,7 +1065,10 @@ proc qualifiesForSoftNav(a: Element): bool =
   ## any, would be a full browser load that never reads it.
   if hasAttribute(a, "target"): return false
   if hasAttribute(a, "rel") and ($getAttribute(a, "rel")).contains("external"): return false
-  isInSiteHref(anchorHref(a))
+  ## Under a base path only an address of this site (`<base>/...`) is in
+  ## site; any other root-relative link leads elsewhere on the host.
+  let href = anchorHref(a)
+  isInSiteHref(href) and isUnderBasePath(href, base)
 
 proc findAllElementsByTag(root: Node; tag: string): seq[Element] =
   ## Depth-first collection of every descendant `<tag>` element --
@@ -1061,13 +1088,16 @@ proc wireSoftNav(rootEl: Element; manifest: RouteManifest; cfg: DocsConfig)
   ## re-renders and needs to re-wire the fresh tree's own links -- the
   ## two are mutually recursive.
 
-proc routePathFromHref(href: string): string =
+proc routePathFromHref(href, base: string): string =
   ## The exact hash-stripping + normalization `navigateSoft` and
   ## `prefetchRoute` both need to turn a raw `href` into the route path
   ## `matchRoute` resolves against -- one shared helper rather than two
   ## copies of the same two lines.
-  let hashIdx = href.find('#')
-  normalizeRoutePath(if hashIdx >= 0: href[0 ..< hashIdx] else: href)
+  ## The base path (`base`, normalized) comes off first: a link of a site
+  ## built under one names `<base>/<route>/`.
+  let path = stripBasePath(href, base)
+  let hashIdx = path.find('#')
+  normalizeRoutePath(if hashIdx >= 0: path[0 ..< hashIdx] else: path)
 
 # --- M4 corrective deliverable 3: prefetch on hover/viewport --------------
 ##
@@ -1082,9 +1112,9 @@ proc routePathFromHref(href: string): string =
 ## `withAliasRedirects` call `buildRouteApp` makes, so a prefetch and the
 ## real navigation it warms always agree on the same target route.
 
-proc prefetchRoute(manifest: RouteManifest; href: string) =
-  if not isInSiteHref(href): return
-  let path = routePathFromHref(href)
+proc prefetchRoute(manifest: RouteManifest; href, base: string) =
+  if not (isInSiteHref(href) and isUnderBasePath(href, base)): return
+  let path = routePathFromHref(href, base)
   if path == softNavCurrentPath: return ## already the live route/its content
   let aliasEntries = buildAliasRouteEntries(manifest, loadEmbeddedContentEntry)
   let entry = matchRoute(withAliasRedirects(manifest, aliasEntries), path).entry
@@ -1199,15 +1229,17 @@ proc swapRouteContent(rootEl: Element; manifest: RouteManifest; cfg: DocsConfig;
 
 proc navigateSoft(rootEl: Element; manifest: RouteManifest; cfg: DocsConfig;
                    href: string) =
-  let path = routePathFromHref(href)
+  let base = normalizeBasePath(cfg.basePath)
+  let path = routePathFromHref(href, base)
   if path == softNavCurrentPath: return
   saveScrollForCurrentPath()
   swapRouteContent(rootEl, manifest, cfg, path)
-  ## The history entry records the page's URL (the route followed by "/",
-  ## `routes.routeUrl`), the address the static build serves the page at;
-  ## `path` itself stays the route, which is what `matchRoute`, the
-  ## current-route check and the saved scroll positions are keyed by.
-  historyPushState(cstring(routeUrl(path)))
+  ## The history entry records the page's address (`base_path.pageUrl`: the
+  ## route followed by "/", with the base path in front when the site has
+  ## one), the address the static build serves the page at; `path` itself
+  ## stays the route, which is what `matchRoute`, the current-route check
+  ## and the saved scroll positions are keyed by.
+  historyPushState(cstring(pageUrl(path, base)))
   scrollWindowTo(0, 0) ## a fresh forward navigation starts at the top,
     ## same convention every mainstream SPA router uses; the prior page's
     ## own scroll position was just saved above, for when the user comes
@@ -1215,14 +1247,15 @@ proc navigateSoft(rootEl: Element; manifest: RouteManifest; cfg: DocsConfig;
 
 proc wireSoftNavLink(rootEl: Element; manifest: RouteManifest; cfg: DocsConfig;
                       a: Element) =
+  let base = normalizeBasePath(cfg.basePath)
   proc onClick(ev: Event) =
     if eventCtrlKey(ev) or eventMetaKey(ev) or eventShiftKey(ev) or eventAltKey(ev): return
     if eventButton(ev) != 0: return ## only a plain left click soft-navigates
-    if not qualifiesForSoftNav(a): return
+    if not qualifiesForSoftNav(a, base): return
     eventPreventDefault(ev)
     navigateSoft(rootEl, manifest, cfg, anchorHref(a))
   proc onPrefetchTrigger() =
-    if qualifiesForSoftNav(a): prefetchRoute(manifest, anchorHref(a))
+    if qualifiesForSoftNav(a, base): prefetchRoute(manifest, anchorHref(a), base)
   WebRenderer().addEventListener(a, "click", onClick)
   WebRenderer().addEventListener(a, "mouseenter", proc(ev: Event) = onPrefetchTrigger())
   observeForViewportPrefetch(a, onPrefetchTrigger)
@@ -1232,8 +1265,11 @@ proc wireSoftNav(rootEl: Element; manifest: RouteManifest; cfg: DocsConfig) =
     wireSoftNavLink(rootEl, manifest, cfg, a)
 
 proc wireSoftNavPopState(rootEl: Element; manifest: RouteManifest; cfg: DocsConfig) =
+  let base = normalizeBasePath(cfg.basePath)
   proc onPopState() =
-    let path = normalizeRoutePath($currentLocationPathname())
+    ## The address history returns to is `<base>/<route>/`: its route is
+    ## what the swap resolves.
+    let path = normalizeRoutePath(stripBasePath($currentLocationPathname(), base))
     if path == softNavCurrentPath: return
     saveScrollForCurrentPath()
     swapRouteContent(rootEl, manifest, cfg, path)
@@ -1256,12 +1292,17 @@ proc hydrateRouteApp*(rootEl: Element; path: string;
   ## and the `popstate` handler here -- the real production mount is the
   ## one place both need to happen exactly once, against the real
   ## (post-hydration) live DOM.
+  ## `path` is the address the page is at (`window.location.pathname`):
+  ## under `cfg.basePath` that is `<base>/<route>/`, and the base path comes
+  ## off before the route is resolved. A path outside the base path is
+  ## taken as the route itself.
+  let route = normalizeRoutePath(stripBasePath(path, normalizeBasePath(cfg.basePath)))
   let r = newHydratingRenderer(rootEl)
   var built: Node
   createRoot proc(dispose: proc()) =
-    built = buildRouteApp(r, path, manifest, cfg)
+    built = buildRouteApp(r, route, manifest, cfg)
   discard dom_api.appendChild(Node(rootEl), built)
-  softNavCurrentPath = normalizeRoutePath(path)
+  softNavCurrentPath = route
   wireSoftNav(rootEl, manifest, cfg)
   wireSoftNavPopState(rootEl, manifest, cfg)
   built

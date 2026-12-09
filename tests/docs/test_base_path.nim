@@ -5,10 +5,15 @@
 ## URL (page href/src/search-index attr, stylesheet `url(...)`, search-index
 ## routePaths) while leaving absolute/protocol-relative/fragment URLs alone.
 
-import std/[unittest, os, strutils]
+import std/[unittest, os, strutils, tables]
+import isonim/testing/mock_dom
 import ../../src/core/base_path
 import ../../src/core/config
+import ../../src/core/markdown_vm
+import ../../src/components/markdown_page
+import ../../src/components/shell
 import ../../src/build_site
+import ./helpers/mock_tree
 
 suite "base_path helpers":
   test "normalizeBasePath canonicalizes":
@@ -57,6 +62,40 @@ suite "base_path helpers":
     check applyBasePathSearchIndex("{\"routePath\":\"/guide\",\"title\":\"G\"}", "/base") ==
       "{\"routePath\":\"/base/guide\",\"title\":\"G\"}"
 
+suite "base_path for one URL, as the browser clients use it":
+  test "withBasePath prefixes a root-relative URL and nothing else":
+    check withBasePath("/guide/x/", "/docs") == "/docs/guide/x/"
+    check withBasePath("/", "/docs") == "/docs/"
+    check withBasePath("https://x.com/y", "/docs") == "https://x.com/y"
+    check withBasePath("//cdn/y", "/docs") == "//cdn/y"
+    check withBasePath("#anchor", "/docs") == "#anchor"
+    check withBasePath("relative/y", "/docs") == "relative/y"
+    check withBasePath("", "/docs") == ""
+    # negative control: an empty base changes nothing
+    check withBasePath("/guide/x/", "") == "/guide/x/"
+
+  test "pageUrl is the route's URL with the base path in front":
+    check pageUrl("/guide/x", "/docs") == "/docs/guide/x/"
+    check pageUrl("/", "/docs") == "/docs/"
+    check pageUrl("/api/async#effects", "/docs") == "/docs/api/async/#effects"
+    check pageUrl("/guide/x", "") == "/guide/x/"
+    check pageUrl("/", "") == "/"
+
+  test "stripBasePath turns an address under the base back into route space":
+    check stripBasePath("/docs/guide/x/", "/docs") == "/guide/x/"
+    check stripBasePath("/docs/", "/docs") == "/"
+    check stripBasePath("/docs", "/docs") == "/"
+    check stripBasePath("/docs#top", "/docs") == "/#top"
+    # a path outside the base, or a longer segment that only starts with it,
+    # is not under it and is returned as it is
+    check stripBasePath("/pricing/", "/docs") == "/pricing/"
+    check stripBasePath("/docsearch/", "/docs") == "/docsearch/"
+    check not isUnderBasePath("/docsearch/", "/docs")
+    check isUnderBasePath("/docs/x/", "/docs")
+    check isUnderBasePath("/anything/", "")
+    # negative control: an empty base changes nothing
+    check stripBasePath("/docs/guide/x/", "") == "/docs/guide/x/"
+
 suite "base_path through buildSite":
   # The framework's own mini-site fixture + assets (relative to the repo root,
   # which is the CWD when tests run via `nim c -r tests/docs/...`).
@@ -92,3 +131,52 @@ suite "base_path through buildSite":
         check "\"routePath\":\"/isonim-docs/" in readFile(f)
         found = true
     check found
+
+  test "a page names its base path on <html>, and a root-hosted page does not":
+    let rootDir = tmp / "html-root"
+    removeDir(rootDir)
+    discard buildSite(outDir = rootDir, cfg = docsConfig())
+    let rootIdx = readFile(rootDir / "index.html")
+    check "<html>" in rootIdx
+    check "data-docs-base-path" notin rootIdx
+    let subDir = tmp / "html-sub"
+    removeDir(subDir)
+    var cfg = docsConfig()
+    cfg.basePath = "isonim-docs/"   # normalized on the way to the page
+    cfg.baseUrl = "https://metacraft-labs.github.io/isonim-docs"
+    discard buildSite(outDir = subDir, cfg = cfg)
+    for page in [subDir / "index.html", subDir / "guide" / "alpha" / "index.html",
+                 subDir / "404.html"]:
+      check "<html data-docs-base-path=\"/isonim-docs\">" in readFile(page)
+
+suite "host links in the tree a client renders":
+  # The SPA client gives its rendered tree the same base-path pass as the
+  # build gives the page, and that pass keeps the URL of an element marked
+  # as a host link. So the tree must mark exactly the links the server
+  # string marks: here the configured logo link of the minimal frame.
+  let blocks = parseMarkdownBlocks("Sign in.")
+
+  proc logoMarked(hostLinks: bool; logoHref: string): bool =
+    let r = MockRenderer()
+    let root = renderMarkdownPage[MockRenderer, MockNode](r, "Sign In", blocks,
+      siteLogo = "/assets/img/logo.svg", logoHref = logoHref, minimal = true,
+      hostLinks = hostLinks)
+    let a = findWhere(root, proc(n: MockNode): bool =
+      n.kind == mnkElement and getAttribute(r, n, "class") == logoLinkClass)
+    require a != nil
+    check getAttribute(r, a, "href") == (if logoHref.len > 0: logoHref else: "/")
+    hostLinkAttr in a.attributes
+
+  proc logoMarkedHtml(hostLinks: bool; logoHref: string): bool =
+    hostLinkAttr in renderMinimalMarkdownPageHtml("Sign In", blocks,
+      siteLogo = "/assets/img/logo.svg", logoHref = logoHref, hostLinks = hostLinks)
+
+  test "the minimal frame marks a configured logo link as the server string does":
+    check logoMarked(true, "/pricing/")
+    check logoMarkedHtml(true, "/pricing/")
+    # the fallback logo link is the docs root, not the host's
+    check not logoMarked(true, "")
+    check not logoMarkedHtml(true, "")
+    # negative control: a site that marks no host links marks nothing
+    check not logoMarked(false, "/pricing/")
+    check not logoMarkedHtml(false, "/pricing/")
