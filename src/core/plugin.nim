@@ -31,6 +31,7 @@
 import ./config
 import isonim/content/markdown
 import isonim/content/directives
+import ./directive_links
 
 export DirectiveRenderer, DirectiveRegistration
 
@@ -151,12 +152,30 @@ proc parseMarkdownDocWithPlugins*(host: PluginHost; body: string;
     resolveContentPath: proc(contentRelPath: string): string {.closure.} = nil;
     resolveSymbol: proc(sym: string): string {.closure.} = nil;
     isComponentKnown: proc(name: string): bool {.closure.} = nil;
-    firstLine: int = 1): MarkdownDoc =
+    firstLine: int = 1; directiveLinks: var seq[InlineSpan]): MarkdownDoc =
   ## The one entry point the render pipeline uses to parse a page through
   ## the plugin host: `preParse` transforms the raw text, the host's
   ## custom directives are wired into `parseMarkdownDoc` (so a registered
   ## `:::name` renders), then `postParse` runs over the resulting AST.
-  ## With an empty host this is exactly `parseMarkdownDoc(body, ...)` --
-  ## the directive closures are nil and both hook loops are no-ops.
-  parseMarkdownDocWithHooks(host.parseHooks, body, sourceRelPath,
+  ## Last, the links of the content directives (cards, hero and standalone
+  ## buttons, including any a `postParse` hook or a plugin directive added)
+  ## are resolved with the same `resolveContentPath` the inline links were
+  ## (`directive_links.resolveDirectiveLinks`), and appended to
+  ## `directiveLinks` for the link check. With an empty host this is
+  ## exactly `parseMarkdownDoc(body, ...)` followed by that step -- the
+  ## directive closures are nil and both hook loops are no-ops.
+  result = parseMarkdownDocWithHooks(host.parseHooks, body, sourceRelPath,
     resolveContentPath, resolveSymbol, isComponentKnown, firstLine)
+  directiveLinks.add resolveDirectiveLinks(result, sourceRelPath, resolveContentPath)
+
+proc parseMarkdownDocWithPlugins*(host: PluginHost; body: string;
+    sourceRelPath: string = "";
+    resolveContentPath: proc(contentRelPath: string): string {.closure.} = nil;
+    resolveSymbol: proc(sym: string): string {.closure.} = nil;
+    isComponentKnown: proc(name: string): bool {.closure.} = nil;
+    firstLine: int = 1): MarkdownDoc =
+  ## `parseMarkdownDocWithPlugins` for a caller that renders the page and
+  ## does not check its links.
+  var directiveLinks: seq[InlineSpan]
+  parseMarkdownDocWithPlugins(host, body, sourceRelPath, resolveContentPath,
+    resolveSymbol, isComponentKnown, firstLine, directiveLinks)
