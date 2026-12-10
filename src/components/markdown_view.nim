@@ -435,13 +435,22 @@ proc renderList*[R, E](r: R; blk: Block): E =
   for n, item in blk.items:
     let li = r.createElement("li")
     if n < blk.tasks.len and blk.tasks[n] != tsNone:
+      # The item's text labels its checkbox: a <label> wrapping the input and
+      # the item's inline content gives the checkbox a programmatic accessible
+      # name (WCAG 2.2 SC 4.1.2, https://www.w3.org/TR/WCAG22/#name-role-value;
+      # https://html.spec.whatwg.org/multipage/forms.html#the-label-element).
+      # Adjacent text alone does not name a control, disabled or not.
+      let label = r.createElement("label")
       let box = r.createElement("input")
       r.setAttribute(box, "type", "checkbox")
       r.setAttribute(box, "disabled", "disabled")
       if blk.tasks[n] == tsChecked: r.setAttribute(box, "checked", "checked")
-      r.appendChild(li, box)
-      r.appendChild(li, r.createTextNode(" "))
-    appendInlineSpans(r, li, item)
+      r.appendChild(label, box)
+      r.appendChild(label, r.createTextNode(" "))
+      appendInlineSpans(r, label, item)
+      r.appendChild(li, label)
+    else:
+      appendInlineSpans(r, li, item)
     r.appendChild(el, li)
   el
 
@@ -921,10 +930,12 @@ proc renderListHtml*(blk: Block): string =
   for n, item in blk.items:
     result.add "<li>"
     if n < blk.tasks.len and blk.tasks[n] != tsNone:
-      result.add "<input type=\"checkbox\" disabled"
+      # Same <label> wrapping as `renderList`: the item's text names its checkbox.
+      result.add "<label><input type=\"checkbox\" disabled"
       if blk.tasks[n] == tsChecked: result.add " checked"
-      result.add "> "
-    result.add spansHtml(item) & "</li>"
+      result.add "> " & spansHtml(item) & "</label></li>"
+    else:
+      result.add spansHtml(item) & "</li>"
   result.add "</" & tag & ">"
 
 proc highlightedCodeHtml*(lang, code: string): string =
