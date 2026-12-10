@@ -4,9 +4,11 @@
 ## architecture rules in AGENTS.md, works identically under `nim c` and
 ## `nim js`.
 
+import std/tables
 import isonim/static/csp
 import isonim/static/scripts
 import isonim/static/urls
+import ./base_path
 
 # Moved to `isonim/static` (the CSP types and constructors, the site-URL
 # join and the script policy), re-exported so every existing import of
@@ -35,8 +37,8 @@ type
     ## leaves `mode == smClientIndex`, so search behaves exactly as it did
     ## before M12 unless a site turns the server path on. `endpoint` is the
     ## server API path the client `fetch`es in `smServerApi` mode;
-    ## `debounceMs` is how long the client coalesces keystrokes before
-    ## firing one server request (see `server_search.Debouncer`).
+    ## `debounceMs` is how long a query must stay unchanged before the
+    ## client sends its request (see `server_search_vm`).
     mode*: SearchMode
     endpoint*: string
     debounceMs*: int
@@ -129,6 +131,18 @@ type
                      ## unchanged. Lets a site match a hand-authored nav order
                      ## (e.g. the WebFlow docs organization) without renaming
                      ## dirs or leaking order into URLs.
+    sectionLabels*: Table[string, string]
+                     ## OPTIONAL display labels for sections, keyed by section
+                     ## key: the content directory's path from the content
+                     ## root, segments joined with '/' ("api",
+                     ## "guide/advanced"). A section listed here is shown under
+                     ## its label in the sidebar heading, the breadcrumb section
+                     ## crumb and the `llms.txt` section heading -- e.g.
+                     ## `{"api": "API Reference"}.toTable` for a name
+                     ## `navigation_vm.humanizeKey` cannot produce ("Api"). An
+                     ## unlisted section keeps its humanized key, so the empty
+                     ## default leaves every site unchanged. URLs never change:
+                     ## the directory name still forms the route.
     headerLinks*: seq[tuple[label, href: string]]
                      ## metacraft-theme-parity M1 (Gap B): OPTIONAL nav buttons
                      ## rendered at the RIGHT of `.docs-header` (WebFlow
@@ -208,6 +222,27 @@ type
                      ## bootstrap (the stylesheet then has to follow
                      ## `prefers-color-scheme` on its own), no image viewer, no
                      ## app bundle. The JSON-LD block is data and stays either way.
+    emitLlmsTxt*: bool
+                     ## OPTIONAL agent-discovery surface (`llmstxt.org`). `false`
+                     ## (the framework default) emits nothing, keeping existing
+                     ## builds byte-identical. `true` emits `/llms.txt` and
+                     ## `/llms-full.txt` (unless consumer-supplied in `publicDir`),
+                     ## `_headers` advertising `rel="llms-txt"`, a pointer in
+                     ## `robots.txt`, and live plain-text routes in `DevServer`.
+    mountedUnderHost*: bool
+                     ## OPTIONAL: the site is served under a path of a larger
+                     ## host site (e.g. `https://example.com/docs/`), and the
+                     ## host owns the deployment root. `false` (the framework
+                     ## default) keeps the output byte-identical. `true` makes
+                     ## `buildSite` write none of the root-only files
+                     ## (`sitemap.xml`, `robots.txt`, and with `emitLlmsTxt`
+                     ## also `llms.txt`, `llms-full.txt` and `_headers`) into
+                     ## its output directory; it returns their content through
+                     ## its `rootFiles` parameter for the host to write at the
+                     ## root. The agent indexes are then referenced at the root
+                     ## of `baseUrl`'s origin (`/llms.txt`), where the host
+                     ## serves them, not under `basePath`. Set `basePath` to the
+                     ## mount path and `baseUrl` to the mount's absolute URL.
 
 const
   defaultSearchEndpoint* = "/api/search"
@@ -256,6 +291,30 @@ type
     lastUpdated*: string
     showLastUpdated*: bool
     needHelp*: tuple[heading: string, links: seq[tuple[label, href, icon: string]]]
+    hostLinks*: bool
+      ## Whether the logo link and the header links are the host's links of
+      ## a mounted site (`marksHostLinks`): the renderers then mark those
+      ## `<a>` elements with `base_path.hostLinkAttr`, so the base-path pass
+      ## keeps their URLs. `false` (the default) emits no marker.
+
+proc marksHostLinks*(cfg: DocsConfig): bool =
+  ## Whether the pages of `cfg` mark the host's links -- the logo link
+  ## (`logoHref`), the header links (`headerLinks`) and the `<a>` elements in
+  ## `footerHtml` -- with `base_path.hostLinkAttr`, so the base-path pass
+  ## leaves their URLs as the configuration gives them: a site mounted under
+  ## a host (`mountedUnderHost`) with a non-empty base path. Without a base
+  ## path there is nothing to keep, so no marker is emitted and the output is
+  ## byte-identical to a build with the switch off.
+  cfg.mountedUnderHost and normalizeBasePath(cfg.basePath).len > 0
+
+proc withHostLinksMarked*(cfg: DocsConfig): DocsConfig =
+  ## `cfg` as the page renderers take it: when `marksHostLinks(cfg)`, every
+  ## `<a>` element of `footerHtml` carries `base_path.hostLinkAttr`
+  ## (`base_path.markHostLinks`). Otherwise `cfg` unchanged. The logo and
+  ## header links are marked by the renderers, from `DocsChrome.hostLinks`.
+  result = cfg
+  if marksHostLinks(cfg):
+    result.footerHtml = markHostLinks(cfg.footerHtml)
 
 proc chromeOf*(cfg: DocsConfig): DocsChrome =
   ## Projects a `DocsConfig`'s M1 chrome hooks into the `DocsChrome` bundle the
@@ -270,6 +329,7 @@ proc chromeOf*(cfg: DocsConfig): DocsChrome =
     lastUpdated: cfg.lastUpdated,
     showLastUpdated: cfg.showLastUpdated,
     needHelp: cfg.needHelp,
+    hostLinks: marksHostLinks(cfg),
   )
 
 proc docsConfig*(): DocsConfig =

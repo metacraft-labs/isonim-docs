@@ -95,17 +95,15 @@ suite "docs integration -- navigation ViewModels agree with the routing-derived 
     check nav.previous.routePath.len == 0 or nav.previous.routePath in knownRoutes
     check nav.next.routePath.len == 0 or nav.next.routePath in knownRoutes
 
-  test "breadcrumbs: the home crumb and the current-page crumb are always real routes; a section crumb is a best-effort label, not required to be one":
-    # Resolves iteration 1.1's own open design note (see
-    # `navigation_vm.buildBreadcrumbs`'s docstring): a section crumb
-    # points at that section's own index route
-    # (`deriveRoutePath(section, "index")`), which this graph -- like
-    # the real `content/` dir -- never actually binds a page to (no
-    # `guide/index.md` route in `buildGraphManifest`). D4 decides this
-    # is intentional: the section crumb is a display-only label, exempt
-    # from the "every nav link is a live route" invariant every other
-    # nav surface (sidebar, prev/next, and the home/current crumbs
-    # below) is held to.
+  test "breadcrumbs: every crumb that links is a real route; a section without an index page is named, not linked":
+    # A section crumb points at that section's own index route
+    # (`deriveRoutePath(section, "index")`) only when a page is served
+    # there. This graph -- like many real `content/` dirs -- binds no page
+    # to `/guide` (no `guide/index.md` route in `buildGraphManifest`), so
+    # the section crumb is plain text (`routePath == ""`): breadcrumbs are
+    # held to the same "every nav link is a live route" invariant as the
+    # sidebar and prev/next above. (This replaces an earlier decision that
+    # exempted the section crumb and let it link to a path that 404s.)
     let entries = buildGraphEntries()
     let manifest = buildGraphManifest()
     let pages = buildNavPages(manifest, proc(contentPath: string): ContentEntry = entries[contentPath])
@@ -116,11 +114,17 @@ suite "docs integration -- navigation ViewModels agree with the routing-derived 
 
     check nav.breadcrumbs.len == 3
     check nav.breadcrumbs[0].routePath == "/"
-    check nav.breadcrumbs[1].routePath == "/guide" # the best-effort, non-routable section label
     check "/guide" notin knownRoutes
+    check nav.breadcrumbs[1].title == "Guide"
+    check nav.breadcrumbs[1].routePath == "" # named, not linked
+    check not nav.breadcrumbs[1].isCurrent
     check nav.breadcrumbs[2].routePath == "/guide/dsl"
     check nav.breadcrumbs[2].routePath in knownRoutes
     check nav.breadcrumbs[2].isCurrent
+    # Past Home (which always names the site root), a crumb either links to
+    # a route this graph serves or does not link at all.
+    for crumb in nav.breadcrumbs[1 .. ^1]:
+      check crumb.routePath.len == 0 or crumb.routePath in knownRoutes
 
 suite "docs integration -- references validate the same links routing/navigation resolve (Tier 1, dual-target)":
   test "a fully cross-linked graph, parsed with routing's own resolver, has no reference issues":

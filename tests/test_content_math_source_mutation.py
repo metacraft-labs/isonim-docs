@@ -22,7 +22,12 @@ MUTANTS = [
     ("strict-route-errors", "ssr.nim", "if strictRenderErrors: raise", "discard", 1,
       "test_content_math_source.nim",
       "front matter title and blank lines retain invalid expression location"),
-    ("static-failure", "build_site.nim", ", strictRenderErrors = true", "", 1,
+    # The page render's call, not the not-found page's: the mutant makes a
+    # selected page's render error non-fatal, which is what the named
+    # assertion catches. The anchor includes `cfg, host = host` because
+    # buildSite also renders the 404 page with strict errors.
+    ("static-failure", "build_site.nim", "cfg, host = host, strictRenderErrors = true)",
+      "cfg, host = host)", 1,
       "test_content_math_source.nim",
       "static build refuses missing selected content and preserves previous output"),
     ("graph-parser-host", "core/references.nim", "parseMarkdownDocWithPlugins(pageHost,",

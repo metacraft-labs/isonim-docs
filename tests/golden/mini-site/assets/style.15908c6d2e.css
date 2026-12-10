@@ -167,7 +167,7 @@ a:hover {
 
 @media (max-width: 960px) {
 .docs-frame {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 .docs-nav-breadcrumbs,
   .docs-nav-sidebar,
@@ -505,6 +505,22 @@ h6.docs-md-heading {
   border: 1px solid var(--docs-border);
   padding: 0.05rem 0.4rem;
   border-radius: var(--docs-radius-sm);
+}
+
+@media (max-width: 768px) {
+.docs-header {
+    flex-wrap: wrap;
+    row-gap: var(--docs-space-2);
+  }
+.docs-main {
+    padding: var(--docs-space-6) var(--docs-space-4);
+  }
+}
+
+.docs-not-found,
+.docs-redirect {
+  padding: var(--docs-space-6) 0;
+  color: var(--docs-fg-muted);
 }
 
 [data-theme="dark"] .docs-logo,

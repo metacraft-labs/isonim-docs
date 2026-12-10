@@ -60,8 +60,11 @@ Body text.
       check normalized.contains("aria-label=\"pagination\"")
 
       # Breadcrumbs: Home > Guide (section crumb) > current page (non-link).
+      # The manifest serves no `/guide` index page, so the section crumb is
+      # plain text rather than a link to a path that would 404.
       check normalized.contains("<a href=\"/\">Home</a>")
-      check normalized.contains("<a href=\"/guide\">Guide</a>")
+      check normalized.contains("<li class=\"docs-nav-breadcrumb\"><span>Guide</span></li>")
+      check not normalized.contains("href=\"/guide\"")
       check normalized.contains("docs-nav-breadcrumb-current")
       check normalized.contains(">The ui DSL<")
 

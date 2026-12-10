@@ -57,6 +57,11 @@ proc renderBreadcrumbs[R, E](r: R; crumbs: seq[Breadcrumb]): E =
       r.setAttribute(span, "aria-current", "page")
       r.appendChild(span, r.createTextNode(crumb.title))
       r.appendChild(li, span)
+    elif crumb.routePath.len == 0:
+      # A section without an index page: named, not linked.
+      let span = r.createElement("span")
+      r.appendChild(span, r.createTextNode(crumb.title))
+      r.appendChild(li, span)
     else:
       let a = r.createElement("a")
       r.setAttribute(a, "href", crumb.routePath)
@@ -230,6 +235,9 @@ proc renderBreadcrumbsHtml*(crumbs: seq[Breadcrumb]): string =
     if crumb.isCurrent:
       result.add "<span class=\"" & breadcrumbCurrentClass & "\" aria-current=\"page\">" &
         escapeHtml(crumb.title) & "</span>"
+    elif crumb.routePath.len == 0:
+      # A section without an index page: named, not linked.
+      result.add "<span>" & escapeHtml(crumb.title) & "</span>"
     else:
       result.add "<a href=\"" & escapeAttr(crumb.routePath) & "\">" & escapeHtml(crumb.title) & "</a>"
     result.add "</li>"

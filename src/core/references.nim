@@ -37,6 +37,10 @@ type
                      ## `guide/index.md` and `guide.md`), not a broken
                      ## link, but exactly the kind of silent-at-runtime
                      ## failure this module exists to catch at build time.
+    riUnknownFile    ## A relative link whose resolved target names a file
+                     ## (its last segment has an extension) that does not
+                     ## exist in the content directory. See "Relative Links"
+                     ## in specs/features/cross-link-resolution-system.org.
     riUnknownSymbol  ## M8 deliverable 2: a `[[sym:...]]` code-symbol
                      ## cross-reference whose query resolves to no exported
                      ## symbol in any `pkSymbolReference` page's parsed
@@ -62,6 +66,7 @@ proc formatReferenceIssue*(issue: ReferenceIssue): string =
   let reason =
     case issue.kind
     of riUnknownRoute: "no known route serves this target"
+    of riUnknownFile: "no page or file in the content root serves this target"
     of riUnknownAnchor: "target page has no such anchor"
     of riDuplicateRoute: "another content file already resolves to this same route"
     of riUnknownSymbol: "no exported symbol matches this [[sym:...]] reference"
@@ -94,6 +99,16 @@ proc isPageHref(routePart: string): bool =
   let lastSeg = if lastSlash >= 0: routePart[lastSlash + 1 .. ^1] else: routePart
   '.' notin lastSeg
 
+proc splitLinkTarget(href: string): tuple[path, fragment: string] =
+  ## Splits a normalized href into the path it names and its `#fragment`
+  ## (without the `#`). A `?query` is dropped: it is not part of the path
+  ## of a page or of a file.
+  let hashIdx = href.find('#')
+  let pathAndQuery = if hashIdx >= 0: href[0 ..< hashIdx] else: href
+  let queryIdx = pathAndQuery.find('?')
+  result.path = if queryIdx >= 0: pathAndQuery[0 ..< queryIdx] else: pathAndQuery
+  result.fragment = if hashIdx >= 0: href[hashIdx + 1 .. ^1] else: ""
+
 proc linkSpans(blocks: seq[Block]): seq[InlineSpan] =
   ## The shared traversal includes nested quotes, captions and endnotes.
   var found: seq[InlineSpan]
@@ -115,7 +130,9 @@ proc checkPageReferences*(doc: MarkdownDoc; source: ContentSource; ownRoutePath:
                            knownRoutes: HashSet[string];
                            anchorsByRoute: Table[string, HashSet[string]];
                            aliases: Table[string, string] = initTable[string, string]();
-                           symbolIndex: Table[string, string] = initTable[string, string]()):
+                           symbolIndex: Table[string, string] = initTable[string, string]();
+                           contentFiles: HashSet[string] = initHashSet[string]();
+                           checkFiles = false):
     seq[ReferenceIssue] =
   ## Checks every internal link `doc` carries against the rest of the
   ## content graph: a same-page `#fragment` must name one of this page's
@@ -125,9 +142,12 @@ proc checkPageReferences*(doc: MarkdownDoc; source: ContentSource; ownRoutePath:
   ## 3's redirect table plugs into without this module forking a second
   ## notion of "known route"), and if it also carries a `#fragment`, that
   ## fragment must be one of the *destination* page's own anchors.
-  ## Static-asset references (`isPageHref` false) and external/absolute
-  ## links (`isRelative` false, besides same-page fragments) are out of
-  ## scope and never flagged.
+  ## External/absolute links (`isRelative` false, besides same-page
+  ## fragments) are out of scope and never flagged. A relative link to a
+  ## file (`isPageHref` false) is flagged `riUnknownFile` when `checkFiles`
+  ## is on and its path (`/`-rooted, from the content root) is not in
+  ## `contentFiles`; with `checkFiles` off, the default, file links are not
+  ## checked. A `?query` is not part of the path either way.
   for span in linkSpans(doc.blocks):
     let href = span.href
     if href.len == 0: continue
@@ -139,10 +159,12 @@ proc checkPageReferences*(doc: MarkdownDoc; source: ContentSource; ownRoutePath:
           sourceLine: source.line, targetHref: href)
       continue
     if not span.isRelative: continue
-    let hashIdx = href.find('#')
-    let routePart = if hashIdx >= 0: href[0 ..< hashIdx] else: href
-    let fragPart = if hashIdx >= 0: href[hashIdx + 1 .. ^1] else: ""
-    if not isPageHref(routePart): continue
+    let (routePart, fragPart) = splitLinkTarget(href)
+    if not isPageHref(routePart):
+      if checkFiles and routePart.len > 0 and routePart notin contentFiles:
+        result.add ReferenceIssue(kind: riUnknownFile, sourcePath: source.path,
+          sourceLine: source.line, targetHref: routePart)
+      continue
     let resolvedRoute =
       if routePart in knownRoutes: routePart
       elif routePart in aliases and aliases[routePart] in knownRoutes: aliases[routePart]
@@ -165,6 +187,19 @@ proc checkPageReferences*(doc: MarkdownDoc; source: ContentSource; ownRoutePath:
     if span.text notin symbolIndex:
       result.add ReferenceIssue(kind: riUnknownSymbol, sourcePath: source.path,
         sourceLine: source.line, targetHref: "[[sym:" & span.text & "]]")
+
+proc linkedFilePaths*(doc: MarkdownDoc): seq[string] =
+  ## The `/`-rooted paths (from the content root) of the files `doc`'s
+  ## relative links name -- the targets `checkPageReferences` checks against
+  ## the content directory as files (`riUnknownFile`) -- without their
+  ## `?query` and `#fragment`, in link order and with repeats. Page links,
+  ## same-page fragments and external or root-relative links are not files
+  ## of the content directory and are left out.
+  for span in linkSpans(doc.blocks):
+    if span.href.len == 0 or span.href[0] == '#' or not span.isRelative: continue
+    let path = splitLinkTarget(span.href).path
+    if path.len > 0 and not isPageHref(path):
+      result.add path
 
 proc findDuplicateRoutePaths*(entries: seq[ContentEntry]): seq[ReferenceIssue] =
   ## Flags content entries whose own derived `routePath` collides with an
@@ -270,6 +305,7 @@ proc makeContentPathResolver*(manifest: RouteManifest): proc(contentRelPath: str
       deriveRoutePath(section, slug)
 
 when not defined(js):
+  import std/[os, algorithm]
   import ./plugin
   import ./openapi
   import ./api_reference_vm
@@ -304,6 +340,75 @@ when not defined(js):
                                   ## structured data rather than just the
                                   ## joined `.msg`.
 
+  type
+    BoundPage = tuple[route: string, source: ContentSource, doc: MarkdownDoc]
+
+  proc loadBoundPages(contentDir: string; manifest: RouteManifest;
+                      includeDrafts: bool; host: PluginHost;
+                      resolveSymbol: proc(q: string): string {.closure.}):
+      tuple[entries: seq[ContentEntry], bound: seq[BoundPage]] =
+    ## The content entries a check covers and, of them, the pages the
+    ## manifest binds to a route (the pages a build renders), each parsed
+    ## exactly as `ssr.renderRoute` parses it: with the manifest's
+    ## content-path resolver, and with `host`'s parser configuration for the
+    ## page kinds the render applies it to.
+    let contentPathToRoute = contentPathToRouteMap(manifest)
+    let resolveContentPath = makeContentPathResolver(manifest)
+    # An explicit manifest can select drafts even when ordinary discovery does
+    # not. Those rendered pages must contribute references and target anchors.
+    # Unbound drafts remain excluded unless the caller requests them explicitly.
+    for entry in loadContentEntries(contentDir, includeDrafts = true):
+      if includeDrafts or not entry.front.draft or contentPathToRoute.hasKey(entry.source.path):
+        result.entries.add entry
+    for entry in result.entries:
+      if not contentPathToRoute.hasKey(entry.source.path): continue
+      let route = contentPathToRoute[entry.source.path]
+      # SSR only applies parser hooks to Markdown and tutorial routes. Keep
+      # other page kinds on their existing path, even with a configured host.
+      let pageHost = if matchRoute(manifest, route).entry.pageKind in {pkMarkdown, pkTutorial}:
+        host
+      else:
+        PluginHost()
+      let doc = parseMarkdownDocWithPlugins(pageHost, entry.page.body,
+        entry.source.path, resolveContentPath, resolveSymbol,
+        firstLine = entry.page.bodyLine)
+      result.bound.add (route, entry.source, doc)
+
+  proc contentFilePaths(contentDir: string): HashSet[string] =
+    ## Every file of the content directory, as the `/`-rooted path a
+    ## relative link to it resolves to (`markdown.normalizeRelativeLink`).
+    result = initHashSet[string]()
+    for rel in walkDirRec(contentDir, relative = true):
+      result.incl "/" & rel.replace('\\', '/')
+
+  proc linkedContentFiles*(contentDir: string; manifest: RouteManifest;
+                           host: PluginHost = PluginHost()): seq[string] =
+    ## The files of `contentDir` that a page the manifest publishes links
+    ## to by a relative link: each one's path relative to `contentDir`
+    ## (`/`-separated, no leading `/`), which is also the path below the site
+    ## root that the rendered link names, sorted and without repeats. Pages
+    ## are parsed as `checkContentGraph` parses them (pass the build's
+    ## `host`), so a file link the check accepts is in this list. A link to a
+    ## file that does not exist is left out (the check reports it), and so is
+    ## every file no published page links. So is a Markdown page source: a
+    ## link to `page.md` names the page, and only a link that defeats that
+    ## resolution (`page.md?raw`) names the source as a file, which would
+    ## publish the source of any page, a draft's included. `buildSite` copies
+    ## these files into its output; see "Relative Links" in
+    ## specs/features/cross-link-resolution-system.org.
+    let symbolIndex = buildSymbolIndex(contentDir, manifest)
+    let resolveSymbol = proc(q: string): string = symbolIndex.getOrDefault(q, "")
+    let pages = loadBoundPages(contentDir, manifest, includeDrafts = false, host, resolveSymbol)
+    let contentFiles = contentFilePaths(contentDir)
+    var linked = initHashSet[string]()
+    for page in pages.bound:
+      for path in linkedFilePaths(page.doc):
+        if path in contentFiles and not path.toLowerAscii.endsWith(".md"):
+          linked.incl path
+    for path in linked:
+      result.add path[1 .. ^1]
+    result.sort()
+
   proc checkContentGraph*(contentDir: string; manifest: RouteManifest;
                            includeDrafts: bool = false;
                            aliases: Table[string, string] = initTable[string, string]();
@@ -323,17 +428,11 @@ when not defined(js):
     ## references and target anchors use its complete parser configuration.
     ## An empty host preserves default parsing and requires no external tools.
     let contentPathToRoute = contentPathToRouteMap(manifest)
-    let resolveContentPath = makeContentPathResolver(manifest)
     let symbolIndex = buildSymbolIndex(contentDir, manifest)
     let resolveSymbol = proc(q: string): string = symbolIndex.getOrDefault(q, "")
 
-    # An explicit manifest can select drafts even when ordinary discovery does
-    # not. Those rendered pages must contribute references and target anchors.
-    # Unbound drafts remain excluded unless the caller requests them explicitly.
-    var entries: seq[ContentEntry]
-    for entry in loadContentEntries(contentDir, includeDrafts = true):
-      if includeDrafts or not entry.front.draft or contentPathToRoute.hasKey(entry.source.path):
-        entries.add entry
+    let (entries, bound) = loadBoundPages(contentDir, manifest, includeDrafts,
+                                          host, resolveSymbol)
     result.add findDuplicateRoutePaths(entries)
 
     var allAliases = buildAliasMap(entries, contentPathToRoute) ## M3 deliverable 3: every
@@ -345,24 +444,13 @@ when not defined(js):
     for k, v in aliases:
       allAliases[k] = v
 
-    var bound: seq[tuple[route: string, source: ContentSource, doc: MarkdownDoc]] = @[]
-    for entry in entries:
-      if not contentPathToRoute.hasKey(entry.source.path): continue
-      let route = contentPathToRoute[entry.source.path]
-      # SSR only applies parser hooks to Markdown and tutorial routes. Keep
-      # other page kinds on their existing path, even with a configured host.
-      let pageHost = if matchRoute(manifest, route).entry.pageKind in {pkMarkdown, pkTutorial}:
-        host
-      else:
-        PluginHost()
-      let doc = parseMarkdownDocWithPlugins(pageHost, entry.page.body,
-        entry.source.path, resolveContentPath, resolveSymbol,
-        firstLine = entry.page.bodyLine)
-      bound.add (route, entry.source, doc)
-
     var knownRoutes = initHashSet[string]()
     for route in contentPathToRoute.values:
       knownRoutes.incl route
+
+    ## A relative link to a file that is not in the content directory is
+    ## reported (`riUnknownFile`).
+    let contentFiles = contentFilePaths(contentDir)
 
     var anchorsByRoute = initTable[string, HashSet[string]]()
     for b in bound:
@@ -408,7 +496,8 @@ when not defined(js):
 
     for b in bound:
       result.add checkPageReferences(b.doc, b.source, b.route, knownRoutes,
-                                      anchorsByRoute, allAliases, symbolIndex)
+                                      anchorsByRoute, allAliases, symbolIndex,
+                                      contentFiles, checkFiles = true)
 
   proc validateContentGraph*(contentDir: string; manifest: RouteManifest;
                               includeDrafts: bool = false;

@@ -20,3 +20,52 @@ An automated processing pipeline that handles the bundling, minification, optimi
 - [ ] Optimizes standard image formats (PNG, JPEG) and generates modern WebP alternatives
 - [ ] Copies static files from a designated public/ directory verbatim into the final build output root
 - [ ] Emits a manifest JSON file mapping original asset names to their hashed output filenames
+- [ ] Copies each content-directory file that a published page links to into the output, unhashed, at the path the link names
+- [ ] Publishes a client bundle that names no source file and no directory of the machine that built it
+
+* The Client Bundle
+
+When a site names a client entry, the static build compiles it with
+=nim js= into =assets/app.js=, which the asset pass then content-hashes like
+any other asset. That file is published to every visitor, so it is compiled
+as a production bundle:
+
+- Stack traces, line traces and full-path stack traces are off
+  (=--stackTrace:off --lineTrace:off --excessiveStackTrace:off=). A debug
+  compile records, for every procedure, the absolute path of the source file
+  that defines it. A bundle built that way publishes the layout of the build
+  machine: a sandbox's source directory, a package-store path, a developer's
+  home directory. The trace bookkeeping in every procedure also makes it
+  larger: without it the bundle is about a third smaller.
+- The build sets these three switches on the command line rather than
+  defining =release=. They are the switches that put paths in the bundle, and
+  setting only them changes nothing else: =-d:release= would also change
+  every =when defined(release)= branch in the framework, in IsoNim and in the
+  site's own code, so a site's published client would run code its tests
+  never ran. Nim applies the command line after the configuration files, so
+  a site's =config.nims= cannot turn the traces back on for the published
+  bundle.
+- Runtime checks, assertions and exceptions are unchanged. An uncaught error
+  still reaches the browser console with its message; it no longer carries a
+  Nim stack trace.
+
+The development server compiles the same entry without these switches and
+keeps the debug bundle. It serves only the developer's own machine, where a
+stack trace naming source files is what the developer needs, and nothing it
+serves is published. A static build never writes the debug bundle.
+
+=tests/docs/test_client_bundle_has_no_source_paths.nim= builds a site with a
+client entry and checks that the published =app.js= contains no quoted
+absolute path to a =.nim= file, no path of the checkout and no path of the
+content directory.
+
+* Files Linked From Content
+
+A page may link a file that sits beside it in the content directory, such as
+a download or a diagram (=[the sample](./sample.zip)=). Such a file is not an
+asset of the framework: the author names it, and the rendered link carries
+its own name. The build copies it byte for byte to the path the link
+resolves to, without a content hash and without an entry in the asset
+manifest, and copies no content file that no published page links. The
+rules, and how the link is resolved, are in =cross-link-resolution-system.org=,
+"Relative Links".

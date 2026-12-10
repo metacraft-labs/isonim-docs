@@ -50,6 +50,7 @@ import ./core/navigation_vm
 import ./core/references
 import ./core/search_vm
 import ./core/server_search
+import ./core/server_search_vm
 import ./core/theme_vm
 import ./core/openapi
 import ./core/api_reference_vm
@@ -547,7 +548,8 @@ proc wireNavDrawer[R](r: R; frame: Node) =
   r.addEventListener(toggleEl, "click", onToggleClick)
   r.addEventListener(bodyEl, "keydown", onBodyKeydown)
 
-proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex) =
+proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex;
+                                sectionLabels: Table[string, string]) =
   ## Finds the search box's own `<input>`/results-wrapper inside `frame`
   ## by the exact same structural path `components/shell.renderSiteFrame`
   ## / `components/markdown_page.renderMarkdownPage` always build it at
@@ -580,7 +582,7 @@ proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex) =
 
   proc rerenderResults() =
     r.clearChildren(resultsWrapperEl)
-    r.appendChild(resultsWrapperEl, renderSearchResultsContent[R, Node](r, vm))
+    r.appendChild(resultsWrapperEl, renderSearchResultsContent[R, Node](r, vm, sectionLabels))
 
   proc onInput(ev: Event) =
     vm = setQuery(vm, index, $getInputValue(inputEl))
@@ -648,24 +650,24 @@ proc fetchSearchIndex(url: cstring; onLoaded: proc(text: cstring) {.closure.}) {
   ## shims, unless they provide one) silently no-ops. Wrapped as an IIFE
   ## over its own JS-local params for the same reason as `eventIsCmdK`.
 
-proc fetchSearchResults(url: cstring; onLoaded: proc(text: cstring) {.closure.}) {.importcpp:
-  "(function(u,cb){try{if(typeof fetch==='undefined'){return;}fetch(u).then(function(resp){return resp.text();}).then(function(t){cb(t);}).catch(function(){});}catch(e){}})(#, #)".}
+proc fetchSearchResults(url: cstring; onLoaded: proc(text: cstring) {.closure.};
+                        onFailed: proc(message: cstring) {.closure.}) {.importcpp:
+  "(function(u,cb,eb){try{if(typeof fetch==='undefined'){eb('fetch is not available');return;}fetch(u).then(function(resp){return resp.text();}).then(function(t){cb(t);}).catch(function(e){eb(String(e));});}catch(e){eb(String(e));}})(#, #, #)".}
   ## M12 deliverable 2: fetches the server search endpoint's JSON response
-  ## body for one debounced query and hands its raw text to `cb` (parsed by
-  ## `server_search.parseSearchResultsJson`). Same guarded fetch-text shape
-  ## as `fetchSearchIndex`; a distinct name because it hits the live search
-  ## API per keystroke-burst, not the one-shot index artifact.
+  ## body for one query and hands its raw text to `cb` (parsed by
+  ## `server_search.parseSearchResultsJson`), or why it failed to `eb`.
+  ## Same guarded fetch-text shape as `fetchSearchIndex`; a distinct name
+  ## because it hits the live search API per settled query, not the
+  ## one-shot index artifact.
 
-proc setTimeoutMs(cb: proc() {.closure.}; ms: int) {.importcpp:
-  "(function(f,d){if(typeof setTimeout!=='undefined'){setTimeout(f,d);}else{f();}})(#, #)".}
-  ## M12 deliverable 2 (server search): schedules the debounced server
-  ## request. Wrapped so a host without `setTimeout` (a bare test shim)
-  ## invokes the callback synchronously instead of dropping it -- the
-  ## `Debouncer` generation-token check inside still guarantees only the
-  ## latest keystroke actually fetches, so a synchronous host just fires
-  ## every callback and coalesces to the same single request.
+proc fetchTransport(url: string; onText: proc(text: string) {.closure.};
+                    onError: proc(message: string) {.closure.}) =
+  ## The browser's `server_search_vm.SearchTransport`: `fetch`.
+  fetchSearchResults(cstring(url),
+    proc(text: cstring) = onText($text),
+    proc(message: cstring) = onError($message))
 
-proc wireSearchOverlay[R](r: R; frame: Node) =
+proc wireSearchOverlay[R](r: R; frame: Node; sectionLabels: Table[string, string]) =
   ## Finds the overlay (`searchOverlayClass`) inside `frame` by class --
   ## it's the frame's last child, off the front-anchored header/nav/main
   ## traversal path the inline `wireSearchInteractivity` uses -- then
@@ -703,30 +705,27 @@ proc wireSearchOverlay[R](r: R; frame: Node) =
   var vm = newSearchViewModel()
   var index = SearchIndex()
   var indexFetchStarted = false
-  var debouncer = newDebouncer(searchCfg.debounceMs)
 
   proc rerender() =
     r.clearChildren(resultsEl)
-    r.appendChild(resultsEl, renderSearchOverlayResultsContent[R, Node](r, vm))
+    r.appendChild(resultsEl, renderSearchOverlayResultsContent[R, Node](r, vm, sectionLabels))
 
-  proc runServerQuery() =
-    ## Server-API path: coalesce this keystroke via the `Debouncer`
-    ## generation token, and only the last keystroke of a burst actually
-    ## fetches -- the ranked results come back already-scored from the
-    ## endpoint and are installed verbatim (`setResultsFromServer`), never
-    ## re-ranked client-side.
-    let q = $getInputValue(inputEl)
-    let token = onInput(debouncer)
-    setTimeoutMs(proc() =
-      if not shouldFire(debouncer, token): return
-      fetchSearchResults(cstring(buildSearchRequestUrl(searchCfg.endpoint, q)),
-        proc(text: cstring) =
-          vm = setResultsFromServer(vm, q, parseSearchResultsJson($text))
-          rerender()), debouncer.intervalMs)
+  ## Server-API path: each keystroke is the server search ViewModel's
+  ## query. It waits out the debounce, sends one request per settled query
+  ## and drops the answer of a query that was replaced or cleared, so the
+  ## results installed here (verbatim, already ranked by the endpoint:
+  ## `setResultsFromServer`) always answer what the reader typed last.
+  let serverSearch =
+    if isServerMode:
+      newServerSearchViewModel(searchCfg, fetchTransport,
+        onResults = proc(q: string; results: seq[SearchResult]) =
+          vm = setResultsFromServer(vm, q, results)
+          rerender())
+    else: nil
 
   proc runQuery() =
     if isServerMode:
-      runServerQuery()
+      serverSearch.search($getInputValue(inputEl))
     else:
       vm = setQuery(vm, index, $getInputValue(inputEl))
       rerender()
@@ -747,6 +746,8 @@ proc wireSearchOverlay[R](r: R; frame: Node) =
     setAttribute(overlayEl, cstring(searchOpenAttr), "false")
     setAttribute(overlayEl, "hidden", "hidden")
     setInputValue(inputEl, "")
+    if serverSearch != nil:
+      serverSearch.clear() # a request in flight answers nothing now
     vm = newSearchViewModel()
     rerender()
 
@@ -893,12 +894,13 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     let doc = cachedMarkdownDoc(manifest, entry.meta.contentPath, contentEntry, resolveSymbol)
     let title = if contentEntry.page.title.len > 0: contentEntry.page.title else: entry.meta.title
     let navPages = buildNavPages(manifest, loadEmbeddedContentEntry)
-    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath, doc.headingTree)
+    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath, doc.headingTree,
+      sectionLabels = cfg.sectionLabels)
     ## `layout: minimal` opts into the auth-style minimal frame -- kept in
     ## lock-step with `ssr.renderRoute` so JS mount and SSR agree per page.
     let minimal = contentEntry.front.layout == "minimal"
     result = renderMarkdownPage[R, Node](r, title, doc.blocks, navigation,
-      siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, minimal = minimal)
+      serverSearch = cfg.search, siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, minimal = minimal)
   elif entry.pageKind == pkSymbolReference:
     ## M8 deliverable 1: the JS mount counterpart to `ssr.renderRoute`'s
     ## `pkSymbolReference` branch, kept in lock-step -- ingest the
@@ -909,8 +911,10 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     let symVm = buildSymbolReferenceViewModel(ingest, entry.meta.title)
     let title = if entry.meta.title.len > 0: entry.meta.title else: symVm.title
     let navPages = buildNavPages(manifest, loadEmbeddedContentEntry)
-    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath)
-    result = renderSymbolReferencePage[R, Node](r, title, symVm, navigation)
+    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
+      sectionLabels = cfg.sectionLabels)
+    result = renderSymbolReferencePage[R, Node](r, title, symVm, navigation,
+      serverSearch = cfg.search)
   elif entry.pageKind == pkApiReference:
     ## M7 deliverable 2: the JS mount counterpart to `ssr.renderRoute`'s
     ## `pkApiReference` branch, kept in lock-step -- ingest the
@@ -921,8 +925,10 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     let apiVm = buildApiReferenceViewModel(ingest, entry.meta.title)
     let title = if apiVm.title.len > 0: apiVm.title else: entry.meta.title
     let navPages = buildNavPages(manifest, loadEmbeddedContentEntry)
-    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath)
-    result = renderApiReferencePage[R, Node](r, title, apiVm, navigation)
+    let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
+      sectionLabels = cfg.sectionLabels)
+    result = renderApiReferencePage[R, Node](r, title, apiVm, navigation,
+      serverSearch = cfg.search)
   else:
     ## M6 deliverable 2: the 404 (and redirect) page RETAINS the site
     ## navigation, so build it from the whole content graph for every page
@@ -931,11 +937,15 @@ proc buildRouteApp[R](r: R; path: string; manifest: RouteManifest;
     ## highlights nothing.
     let navPages = buildNavPages(manifest, loadEmbeddedContentEntry)
     let activePath = if entry.status == rsOk: entry.canonicalPath else: ""
-    let navigation = buildNavigationViewModel(navPages, activePath)
+    let navigation = buildNavigationViewModel(navPages, activePath,
+      sectionLabels = cfg.sectionLabels)
     let vm = buildShellViewModel(entry, cfg, loadEmbeddedPage, navigation)
     result = renderSiteFrame[R, Node](r, vm)
-  wireSearchInteractivity(r, result, buildSearchIndex(manifest, loadEmbeddedContentEntry))
-  wireSearchOverlay(r, result)
+  ## Result badges follow the mounted config's section labels, as the
+  ## sidebar does (`search_view.searchBadgeLabel`).
+  wireSearchInteractivity(r, result, buildSearchIndex(manifest, loadEmbeddedContentEntry),
+                          cfg.sectionLabels)
+  wireSearchOverlay(r, result, cfg.sectionLabels)
   wireThemeToggle(r, result)
   wireTabsInteractivity(r, result)
   wireCodeCopyInteractivity(r, result)

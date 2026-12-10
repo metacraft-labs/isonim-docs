@@ -10,7 +10,7 @@
 ## no live event simulation (that's `test_search_browser_mount.nim`'s
 ## job).
 
-import std/[unittest, strutils]
+import std/[unittest, strutils, tables]
 import isonim/testing/mock_dom
 import ../../src/core/search_vm
 import ../../src/components/search_view
@@ -141,3 +141,44 @@ suite "docs search ViewModel rendering -- SSR string (Tier 2, dual-target)":
     check html.startsWith("<script id=\"" & searchBootstrapScriptId & "\" type=\"application/json\">")
     check html.contains("\"routePath\":\"/guide/dsl\"")
     check html.endsWith("</script>")
+
+suite "docs search result badges -- section labels (Tier 2, dual-target)":
+  ## A result's section badge follows `DocsConfig.sectionLabels` exactly as
+  ## the sidebar does: the site's label when it names the section key, the
+  ## humanized key otherwise. Checked on all four result renderers (inline
+  ## list and overlay, tree and SSR string).
+  let labels = {"api": "API Reference"}.toTable
+  let vm = SearchViewModel(query: "ref", cursor: 0, results: @[
+    SearchResult(routePath: "/api/overview", title: "Overview", section: "api", score: 100),
+    SearchResult(routePath: "/guide/intro", title: "Intro", section: "guide", score: 50)])
+
+  proc badgeTexts(r: MockRenderer; root: MockNode): seq[string] =
+    for span in findAllByTag(root, "span"):
+      if getAttribute(r, span, "class") == searchResultSectionClass:
+        result.add textContent(span)
+
+  test "tree renderers: a listed section's badge is its label, an unlisted one stays humanized":
+    let r = MockRenderer()
+    check badgeTexts(r, renderSearchResultsContent[MockRenderer, MockNode](
+      r, vm, sectionLabels = labels)) == @["API Reference", "Guide"]
+    check badgeTexts(r, renderSearchOverlayResultsContent[MockRenderer, MockNode](
+      r, vm, sectionLabels = labels)) == @["API Reference", "Guide"]
+    check badgeTexts(r, renderSearchBox[MockRenderer, MockNode](
+      r, vm, sectionLabels = labels)) == @["API Reference", "Guide"]
+
+  test "SSR string renderers: a listed section's badge is its label, an unlisted one stays humanized":
+    let apiBadge = "<span class=\"" & searchResultSectionClass & "\">API Reference</span>"
+    let guideBadge = "<span class=\"" & searchResultSectionClass & "\">Guide</span>"
+    for html in [renderSearchResultsContentHtml(vm, sectionLabels = labels),
+                 renderSearchOverlayResultsContentHtml(vm, sectionLabels = labels),
+                 renderSearchBoxHtml(vm, sectionLabels = labels)]:
+      check html.contains(apiBadge)
+      check html.contains(guideBadge)
+      check not html.contains(">Api</span>")
+
+  test "without labels every badge keeps its humanized key (the default is unchanged)":
+    let r = MockRenderer()
+    check badgeTexts(r, renderSearchResultsContent[MockRenderer, MockNode](r, vm)) ==
+      @["Api", "Guide"]
+    check renderSearchOverlayResultsContentHtml(vm).contains(
+      "<span class=\"" & searchResultSectionClass & "\">Api</span>")

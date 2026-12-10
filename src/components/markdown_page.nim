@@ -72,7 +72,11 @@ proc renderMarkdownPage*[R, E](r: R; pageTitle: string; blocks: seq[Block];
                                 navigation: NavigationViewModel = NavigationViewModel();
                                 search: SearchViewModel = SearchViewModel();
                                 theme: ThemeViewModel = ThemeViewModel();
+                                serverSearch: ServerSearchConfig = defaultServerSearchConfig();
                                 siteLogo = ""; logoHref = ""; minimal = false): E =
+  ## `serverSearch` is the site's search setting (`DocsConfig.search`):
+  ## the overlay carries its mode, and in server mode its endpoint and
+  ## debounce, as on every other page frame (`shell.renderSiteFrame`).
   if minimal:
     return renderMinimalMarkdownPage[R, E](r, pageTitle, blocks, siteLogo, logoHref)
   let frame = r.createElement("div")
@@ -122,21 +126,26 @@ proc renderMarkdownPage*[R, E](r: R; pageTitle: string; blocks: seq[Block];
 
   ## M5 deliverable 2: the keyboard-triggered search overlay (see
   ## `components/shell.renderSiteFrame`) -- last child of the frame.
-  r.appendChild(frame, renderSearchOverlay[R, E](r, SearchViewModel()))
+  r.appendChild(frame, renderSearchOverlay[R, E](r, SearchViewModel(),
+    search = serverSearch))
 
   frame
 
 proc renderMinimalMarkdownPageHtml*(pageTitle: string; blocks: seq[Block];
-                                     siteLogo = ""; logoHref = ""): string =
+                                     siteLogo = ""; logoHref = "";
+                                     hostLinks = false): string =
   ## SSR string-mode counterpart to `renderMinimalMarkdownPage`: the minimal
   ## auth-style frame (logo-only top bar + a centered card with the page `<h1>`
   ## and the markdown body), with none of the docs chrome (sidebar, header nav,
   ## TOC, pager, footer, search overlay). Kept structurally in lock-step with
-  ## the MockRenderer path above.
+  ## the MockRenderer path above. With `hostLinks` (`DocsChrome.hostLinks`) a
+  ## configured `logoHref` is the host's link and is marked as such; the
+  ## fallback `/` is the docs root and is not.
   var logoHtml = ""
   if siteLogo.len > 0:
     logoHtml = "<a class=\"" & logoLinkClass & "\" href=\"" &
-      escapeAttr(if logoHref.len > 0: logoHref else: "/") & "\">" &
+      escapeAttr(if logoHref.len > 0: logoHref else: "/") & "\"" &
+      hostLinkMarker(hostLinks and logoHref.len > 0) & ">" &
       "<img class=\"" & logoClass & "\" src=\"" & escapeAttr(siteLogo) &
       "\" alt=\"" & escapeAttr(pageTitle) & "\" /></a>"
   "<div class=\"" & frameClass & " " & frameMinimalClass & "\">" &
@@ -155,8 +164,12 @@ proc renderMarkdownPageHtml*(pageTitle: string; blocks: seq[Block];
                               navigation: NavigationViewModel = NavigationViewModel();
                               search: SearchViewModel = SearchViewModel();
                               theme: ThemeViewModel = ThemeViewModel();
+                              serverSearch: ServerSearchConfig = defaultServerSearchConfig();
                               siteLogo = ""; logoHref = ""; footerHtml = "";
                               chrome = DocsChrome(); minimal = false): string =
+  ## `serverSearch` is the site's search setting (`DocsConfig.search`):
+  ## the overlay carries its mode, and in server mode its endpoint and
+  ## debounce, as on every other page frame (`shell.renderSiteFrame`).
   ## `siteLogo`/`logoHref`/`footerHtml` are the M3 optional chrome hooks,
   ## threaded from `DocsConfig` by the SSR entry; empty by default so the
   ## header/footer stay byte-for-byte the pre-M3 markup (see
@@ -174,7 +187,8 @@ proc renderMarkdownPageHtml*(pageTitle: string; blocks: seq[Block];
   ## auth-style minimal frame instead; a default `false` keeps every page on
   ## the full-chrome path below, byte-for-byte unchanged.
   if minimal:
-    return renderMinimalMarkdownPageHtml(pageTitle, blocks, siteLogo, logoHref)
+    return renderMinimalMarkdownPageHtml(pageTitle, blocks, siteLogo, logoHref,
+                                         chrome.hostLinks)
   let landing = pageHasHero(blocks)
   let mainCls = if landing: mainClass & " " & mainWideClass else: mainClass
   "<div class=\"" & frameClass & "\">" &
@@ -189,5 +203,5 @@ proc renderMarkdownPageHtml*(pageTitle: string; blocks: seq[Block];
     (if landing: "" else: renderAdjacentHtml(navigation.previous, navigation.next)) &
     renderNeedHelpHtml(chrome) &
     renderDocsFooterHtml(footerHtml) &
-    renderSearchOverlayHtml(SearchViewModel()) &
+    renderSearchOverlayHtml(SearchViewModel(), search = serverSearch) &
   "</div>"

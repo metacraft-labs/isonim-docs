@@ -23,16 +23,17 @@
 ##     raw index a client ranks; this is already-ranked `{"results":[...]}`
 ##     the client renders as-is).
 ##  3. The **client dispatch**: `dispatchFor` (client-index vs server-API,
-##     off the config toggle) plus a `Debouncer` -- a pure,
-##     timestamp-free, generation-token coalescer the JS mount drives with
-##     a real `setTimeout`, but whose "fire only the latest keystroke"
-##     logic is unit-testable on both backends.
+##     off the config toggle), the request URL the client sends
+##     (`buildSearchRequestUrl`) and `setResultsFromServer`, which installs
+##     an answer in the search ViewModel. The client side that debounces
+##     the keystrokes and shows only the answer to the query typed last is
+##     `server_search_vm.ServerSearchViewModel`.
 ##
 ## Everything here is pure/data + closures (no platform imports), so the
-## whole module -- backend dispatch, debounce coalescing, JSON round-trip
-## -- runs identically under `nim c` and `nim js`, exactly like
-## `search_vm.nim` it builds on. `test_server_search.nim` exercises both
-## toggle states against a mock backend on both targets.
+## whole module -- backend dispatch, JSON round-trip -- runs identically
+## under `nim c` and `nim js`, exactly like `search_vm.nim` it builds on.
+## `test_server_search.nim` exercises both toggle states against a mock
+## backend on both targets.
 
 import std/[strutils, json]
 import ./search_vm
@@ -310,41 +311,6 @@ proc buildSearchRequestUrl*(endpoint, query: string; limit = defaultSearchLimit)
       result.add toHex(ord(c), 2)
   result.add "&limit="
   result.add $limit
-
-type
-  Debouncer* = object
-    ## A pure, timestamp-free keystroke coalescer for server-mode search.
-    ## Rather than track wall-clock times (which would make it un-unit-
-    ## testable and drag a clock dependency across both backends), it uses
-    ## the classic generation-token model: every keystroke bumps `gen` and
-    ## captures the new value; the JS mount schedules a `setTimeout`
-    ## (`intervalMs`) capturing that token; when the timer fires it calls
-    ## `shouldFire` with the captured token, which is true ONLY if no newer
-    ## keystroke has since bumped `gen`. So a burst of N fast keystrokes
-    ## schedules N timers but fires exactly ONE request -- the last one --
-    ## and the coalescing logic is a pure function of integers, asserted
-    ## directly in the tests. `intervalMs` is carried here (from
-    ## `ServerSearchConfig.debounceMs`) purely so the mount reads its
-    ## `setTimeout` delay off the same object.
-    gen*: int
-    intervalMs*: int
-
-proc newDebouncer*(intervalMs = defaultSearchDebounceMs): Debouncer =
-  Debouncer(gen: 0, intervalMs: max(0, intervalMs))
-
-proc onInput*(d: var Debouncer): int =
-  ## Records a keystroke: bumps the generation and returns the token the
-  ## caller must capture and later hand to `shouldFire`. Monotonic, so two
-  ## keystrokes never share a token.
-  inc d.gen
-  d.gen
-
-proc shouldFire*(d: Debouncer; token: int): bool =
-  ## Whether the scheduled callback holding `token` should actually fire
-  ## its query: true iff it is still the latest keystroke (no newer
-  ## `onInput` has bumped `gen` since). This is the whole debounce
-  ## decision -- see `Debouncer`'s docstring.
-  token == d.gen
 
 proc setResultsFromServer*(vm: SearchViewModel; query: string;
                            results: seq[SearchResult]): SearchViewModel =

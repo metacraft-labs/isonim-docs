@@ -31,6 +31,9 @@ when defined(js):
 import std/[os, strutils, tables, algorithm, sha1, base64, httpcore, asynchttpserver, asyncdispatch, asyncnet]
 import chronicles
 import ./core/config
+import ./core/routes
+import ./core/llms_txt
+import ./core/base_path
 import ./ssr
 
 const bundledDefaultStylesheet = staticRead("../assets/style.css")
@@ -348,6 +351,10 @@ proc clientBundleJs(server: DevServer): string =
   ## governs, exactly like the SSG's `compileClientBundle`. A failed compile
   ## raises, which `handleRoute`'s asset path turns into a 500 rather than
   ## dropping the connection -- so a broken client entry is visible, not silent.
+  ## Unlike the static build's bundle, this one is a debug compile on
+  ## purpose: it is served only to the developer, whose stack traces name the
+  ## source files, and it is never published (see
+  ## specs/features/static-asset-pipeline.org, "The Client Bundle").
   if server.clientBundleCache.len > 0: return server.clientBundleCache
   let outJs = getTempDir() / "isonim-dev-app.js"
   let cmd = "nim js --hints:off -o:" & quoteShell(outJs) & " " & quoteShell(server.clientEntry)
@@ -413,6 +420,29 @@ proc handleRoute*(server: DevServer; path: string):
   if path == server.liveReloadPath:
     # Non-WS hit on the reload endpoint (e.g. a probe): a plain OK.
     return (200, "text/plain; charset=utf-8", "isonim-docs live-reload endpoint")
+  if server.cfg.emitLlmsTxt:
+    let base = normalizeBasePath(server.cfg.basePath)
+    if path == "/llms.txt" or (base.len > 0 and path == base & "/llms.txt"):
+      let manifest = buildManifestFromContent(server.contentDir)
+      return (200, "text/plain; charset=utf-8", renderLlmsTxt(server.cfg, manifest))
+    if path == "/llms-full.txt" or (base.len > 0 and path == base & "/llms-full.txt"):
+      let manifest = buildManifestFromContent(server.contentDir)
+      return (200, "text/plain; charset=utf-8",
+              renderLlmsFullTxt(server.cfg, server.contentDir, manifest))
+    if path.endsWith(".md"):
+      let stripped =
+        if base.len > 0 and path.startsWith(base & "/"):
+          path[base.len .. ^1]
+        else:
+          path
+      let wantRel = stripped.strip(chars = {'/'})
+      let manifest = buildManifestFromContent(server.contentDir)
+      for entry in manifest.entries:
+        if entry.pageKind == pkRedirect or entry.status != rsOk or entry.meta.contentPath.len == 0:
+          continue
+        if wantRel in markdownMirrorRelPaths(entry.canonicalPath):
+          return (200, "text/markdown; charset=utf-8",
+                  renderPageMarkdown(server.contentDir, entry))
   if path.startsWith("/assets/"):
     # Static assets (themed stylesheet, fonts, images) served verbatim; never
     # get the live-reload client injected.

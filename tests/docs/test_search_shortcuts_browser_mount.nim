@@ -10,7 +10,15 @@
 ##  - `Enter` navigates to the highlighted result,
 ##  - matched query terms are wrapped in real `<mark>` elements, and
 ##  - the index is fetched LAZILY on first open (never at page load): the
-##    fetch stub below is only ever consulted once the overlay opens.
+##    fetch stub below is only ever consulted once the overlay opens, and
+##  - in SERVER mode (a site whose search config points at an endpoint), a
+##    burst of keystrokes sends one request, only the answer to the query
+##    typed last is shown (an earlier query's answer that arrives late is
+##    dropped), and closing the overlay drops the request in flight -- on
+##    a content (Markdown) page as on the plain site frame's not-found
+##    page, because the search mode is a site-wide setting; with the
+##    setting off, a content page ranks the client index and sends nothing
+##    to the endpoint.
 ##
 ## `nim js -r` runs under Node.js, which has no DOM. This shim is the
 ## `document`-only shim `test_search_browser_mount.nim`/
@@ -25,6 +33,14 @@
 ## these is guarded `typeof`-style in `main_web.nim`, so the OTHER mount
 ## suites (whose shims lack them) keep silently no-oping -- see
 ## `isonim-docs-nim-js-gotchas` project memory.
+##
+## For server mode the shim also stands in for the network and the clock
+## (MOCK POLICY: the test must decide when a keystroke settles and in which
+## order answers arrive, which a real endpoint and real timers cannot be
+## made to do on cue): a request to the search endpoint returns a real
+## promise the test settles when it chooses, and `setTimeout` queues its
+## callback for the test to fire. The mount, the ViewModels, the reactive
+## core and the promises are the real ones.
 
 when not defined(js):
   {.error: "test_search_shortcuts_browser_mount must be compiled with the JS backend: nim js -r tests/docs/test_search_shortcuts_browser_mount.nim".}
@@ -227,7 +243,43 @@ when not defined(js):
     return new SyncThenable(r);
   };
   SyncThenable.prototype.catch = function() { return this; };
-  var fetchStub = function(url) { return new SyncThenable({ text: function(){ return INDEX_JSON; } }); };
+  // Server-mode search requests (`/api/search?...`) get a real promise that
+  // the test settles when it chooses (`__docsDeliverSearch`), in any order;
+  // every other URL is the index artifact, answered in-line as above.
+  var searchRequests = [];
+  var fetchStub = function(url) {
+    var u = String(url);
+    if (u.indexOf('/api/search') === 0) {
+      return new Promise(function(resolve) {
+        searchRequests.push({ url: u, resolve: resolve, done: false });
+      });
+    }
+    return new SyncThenable({ text: function(){ return INDEX_JSON; } });
+  };
+  globalThis.__docsClearSearchRequests = function() { searchRequests = []; };
+  globalThis.__docsSearchRequests = function() {
+    return searchRequests.map(function(r) { return r.url; });
+  };
+  globalThis.__docsDeliverSearch = function(url, body) {
+    for (var i = 0; i < searchRequests.length; i++) {
+      var r = searchRequests[i];
+      if (r.url === url && !r.done) {
+        r.done = true;
+        r.resolve({ text: function() { return body; } });
+        return true;
+      }
+    }
+    return false;
+  };
+  // Timers are queued and fired by the test (`__docsFireTimers`), never by
+  // the wall clock, so the test decides when a keystroke has settled.
+  var timers = {}; var nextTimer = 1;
+  globalThis.setTimeout = function(f, d) { var id = nextTimer++; timers[id] = f; return id; };
+  globalThis.clearTimeout = function(id) { delete timers[id]; };
+  globalThis.__docsFireTimers = function() {
+    var due = timers; timers = {};
+    Object.keys(due).sort(function(a, b) { return a - b; }).forEach(function(k) { due[k](); });
+  };
 
   var win = { document: doc, location: { href: '', pathname: '/' }, fetch: fetchStub };
 
@@ -239,9 +291,12 @@ when not defined(js):
 })();
 """.}
 
-import std/[unittest, strutils]
+import std/[unittest, strutils, asyncjs]
 import isonim/web/dom_api
 import ../../src/components/search_view
+import ../../src/core/search_vm
+import ../../src/core/server_search
+import ../../src/core/config
 import ../../src/main_web
 
 proc tagOf(n: Node): string =
@@ -359,3 +414,147 @@ suite "docs JS keyboard search overlay (Tier 3, JS-target, M5 deliverable 2)":
     # --- Enter navigates to the highlighted result -------------------
     dispatchKeydown(overlayInput, "Enter")
     check $locationHref() == "/guide/alpha"
+
+# --- Server-mode search, end to end through the real mount ------------------
+#
+# The overlay's server mode (a site with `search.mode = smServerApi`) sends
+# each settled query to the search endpoint. The shim above answers those
+# requests with promises the test settles when it chooses and queues every
+# timer for the test to fire, so these checks decide the order in which
+# keystrokes settle and answers arrive. Promise callbacks run on microtasks,
+# which a synchronous `unittest` case cannot wait for, so this part is an
+# asynchronous scenario: it prints its own `[OK]` / `[FAILED]` line and the
+# process fails unless it reported success.
+
+proc fireTimers() {.importcpp: "__docsFireTimers()".}
+proc deliverSearch(url, body: cstring): bool {.importcpp: "__docsDeliverSearch(#, #)".}
+proc searchRequestCount(): int {.importcpp: "__docsSearchRequests().length".}
+proc searchRequestAt(i: int): cstring {.importcpp: "__docsSearchRequests()[#]".}
+proc clearSearchRequests() {.importcpp: "__docsClearSearchRequests()".}
+
+proc searchRequests(): seq[string] =
+  for i in 0 ..< searchRequestCount(): result.add $searchRequestAt(i)
+
+proc microtaskTurn(): Future[void] =
+  ## An already-resolved promise: awaiting it lets the promise callbacks
+  ## queued before it run first.
+  newPromise(proc(resolve: proc()) = resolve())
+
+proc settle() {.async.} =
+  ## Lets every promise chain started so far run to its end.
+  for _ in 0 ..< 20:
+    await microtaskTurn()
+
+proc resultHrefs(results: Node): seq[string] =
+  for a in findAllByTag(results, "a"): result.add attrOf(Node(a), "href")
+
+proc hitJson(path: string): cstring =
+  cstring(searchResultsToJson(@[SearchResult(routePath: path, title: "Hit " & path,
+    section: "guide", summary: "", score: 1)]))
+
+proc typeQuery(input: Element; text: string) =
+  setValue(input, cstring(text))
+  dispatchInputEvent(input)
+
+proc serverModeScenario(failures: ref seq[string]; rootId: cstring; path: string) {.async.} =
+  ## Mounts `path` under a fresh root with server mode on and drives its
+  ## overlay. Each scenario starts with no recorded requests.
+  template expect(ok: bool; what: string) =
+    if not ok: failures[].add path & ": " & what
+  clearSearchRequests()
+  let rootEl = document.getElementById(rootId)
+  var cfg = docsConfig()
+  cfg.search = ServerSearchConfig(mode: smServerApi, endpoint: "/api/search", debounceMs: 200)
+  discard hydrateRouteApp(rootEl, path, cfg = cfg)
+  let overlays = findAllByClass(Node(rootEl), searchOverlayClass)
+  expect overlays.len == 1, "one overlay: " & $overlays.len
+  if overlays.len != 1: return
+  let overlayEl = overlays[0]
+  expect attrOf(Node(overlayEl), searchModeAttr) == "server", "server mode rendered"
+  let input = Element(Node(overlayEl).firstChild.firstChild)
+  let results = Node(overlayEl).firstChild.firstChild.nextSibling
+  let url = proc(q: string): string = buildSearchRequestUrl("/api/search", q)
+
+  # A burst of keystrokes sends one request, the last one's.
+  input.typeQuery("a")
+  input.typeQuery("ab")
+  fireTimers()
+  await settle()
+  expect searchRequests() == @[url("ab")], "one request for the burst: " & $searchRequests()
+
+  # A newer query answers first; the older one's answer arrives late and
+  # must not replace it.
+  input.typeQuery("abc")
+  fireTimers()
+  await settle()
+  expect searchRequests() == @[url("ab"), url("abc")], "abc sent: " & $searchRequests()
+  expect deliverSearch(cstring(url("abc")), hitJson("/abc")), "abc pending"
+  await settle()
+  expect resultHrefs(results) == @["/abc"], "abc's results shown: " & $resultHrefs(results)
+  expect deliverSearch(cstring(url("ab")), hitJson("/ab")), "ab pending"
+  await settle()
+  expect resultHrefs(results) == @["/abc"],
+    "a late answer to a replaced query is not shown: " & $resultHrefs(results)
+
+  # Closing the overlay drops the request in flight: its late answer shows
+  # nothing.
+  input.typeQuery("x")
+  fireTimers()
+  await settle()
+  expect searchRequests().len == 3 and searchRequests()[2] == url("x"), "x sent: " & $searchRequests()
+  dispatchKeydown(input, "Escape")
+  expect attrOf(Node(overlayEl), searchOpenAttr) == "false", "closed"
+  expect resultHrefs(results).len == 0, "nothing shown once closed: " & $resultHrefs(results)
+  expect deliverSearch(cstring(url("x")), hitJson("/x")), "x pending"
+  await settle()
+  expect resultHrefs(results).len == 0,
+    "a late answer after closing shows nothing: " & $resultHrefs(results)
+
+proc clientModeContentPageScenario(failures: ref seq[string]) {.async.} =
+  ## With the setting off (the default config), a content page's overlay
+  ## is client mode: it ranks the lazily-fetched index and sends nothing to
+  ## the search endpoint.
+  template expect(ok: bool; what: string) =
+    if not ok: failures[].add "/guide/beta (client): " & what
+  clearSearchRequests()
+  let rootEl = document.getElementById("isonim-docs-client-search-content-root")
+  discard hydrateRouteApp(rootEl, "/guide/beta")
+  let overlays = findAllByClass(Node(rootEl), searchOverlayClass)
+  expect overlays.len == 1, "one overlay: " & $overlays.len
+  if overlays.len != 1: return
+  let overlayEl = overlays[0]
+  expect attrOf(Node(overlayEl), searchModeAttr) == "client", "client mode rendered"
+  expect not hasAttr(Node(overlayEl), cstring(searchEndpointAttr)), "no endpoint attribute"
+  let input = Element(Node(overlayEl).firstChild.firstChild)
+  let results = Node(overlayEl).firstChild.firstChild.nextSibling
+  # The shortcut is document-wide, so it opens every overlay mounted so
+  # far; only this root's overlay is asserted on.
+  dispatchDocKeydown("k", true)
+  expect attrOf(Node(overlayEl), searchOpenAttr) == "true", "opened"
+  input.typeQuery("signals")
+  fireTimers()
+  await settle()
+  expect resultHrefs(results) == @["/guide/alpha", "/guide/beta"],
+    "ranked from the client index: " & $resultHrefs(results)
+  expect searchRequests().len == 0, "no server request: " & $searchRequests()
+
+proc getExitCode(): int {.importjs: "(process.exitCode || 0)".}
+proc setExitCode(code: int) {.importjs: "process.exitCode = #".}
+
+proc main() {.async.} =
+  let previousExit = getExitCode()
+  setExitCode(1)
+  var failures = new(seq[string])
+  # A route the plain site frame renders (the not-found page), then a
+  # content route the Markdown page frame renders: both carry the toggle.
+  await serverModeScenario(failures, "isonim-docs-server-search-root", "/no-such-page")
+  await serverModeScenario(failures, "isonim-docs-server-search-content-root", "/guide/alpha")
+  await clientModeContentPageScenario(failures)
+  if failures[].len == 0:
+    echo "  [OK] server mode on the not-found and a content page: one request per burst, only the latest answer shown, none after closing; client mode on a content page sends none"
+    setExitCode(previousExit)
+  else:
+    echo "  [FAILED] server mode on the not-found and a content page, client mode on a content page"
+    for f in failures[]: echo "    Check failed: ", f
+
+discard main()

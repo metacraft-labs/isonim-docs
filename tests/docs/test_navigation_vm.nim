@@ -147,7 +147,8 @@ suite "docs navigation ViewModel -- buildBreadcrumbs (Tier 1, dual-target)":
     let crumbs = buildBreadcrumbs(pages, "/guide/dsl")
     check crumbs.len == 3
     check crumbs[0] == Breadcrumb(title: "Home", routePath: "/", isCurrent: false)
-    check crumbs[1] == Breadcrumb(title: "Guide", routePath: "/guide", isCurrent: false)
+    # `pages` has no `/guide` index page, so the section crumb is not a link.
+    check crumbs[1] == Breadcrumb(title: "Guide", routePath: "", isCurrent: false)
     check crumbs[2] == Breadcrumb(title: "The ui DSL", routePath: "/guide/dsl", isCurrent: true)
 
   test "buildBreadcrumbs falls back to a single, non-current Home crumb for an unresolvable active route":

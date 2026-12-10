@@ -10,13 +10,14 @@
 when defined(js):
   {.error: "ssr.nim is a C-target (server-side) entry point; use main_web.nim for the JS target".}
 
-import std/[os, tables]
+import std/[os, strutils, tables]
 import chronicles
 import isonim/ssr/renderer
 import ./core/content
 import ./core/config
 import ./core/routes
 import ./core/shell_vm
+import ./core/llms_txt
 import isonim/content/markdown
 import ./core/navigation_vm
 import ./core/references
@@ -43,20 +44,29 @@ const unmatchableVersionPath = "/\x00unknown-version"
   ## unknown `/vX.Y/` prefix through it falls straight to the manifest's typed
   ## 404 instead of silently serving the latest content under a bogus version.
 
+const notFoundProbePath* = "/\x00not-found"
+  ## A path no real content route can match (for the same reason as
+  ## `unmatchableVersionPath`), which `renderRoute` answers with the
+  ## manifest's typed not-found page; `renderNotFoundPage` renders it, and
+  ## `buildSite` writes the result as `404.html`. A manifest with a pattern
+  ## that matches any path (a parameter route) has no not-found page, and
+  ## rendering this path then gives that route's page instead.
+
 proc htmlOpenTag(htmlLang: string): string =
   ## The document `<html>` open tag, carrying `lang="xx"` when i18n resolved a
   ## locale (M10 deliverable 3) and the bare `<html>` otherwise -- so an
   ## un-internationalized page is byte-for-byte unchanged.
   if htmlLang.len > 0: "<html lang=\"" & htmlLang & "\">" else: "<html>"
 
-proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
-                   manifest: RouteManifest = buildManifestFromContent(contentDir);
-                   cfg: DocsConfig = docsConfig();
-                   versions: VersionCatalog = VersionCatalog();
-                   locales: LocaleCatalog = LocaleCatalog();
-                   translations: TranslationTable = TranslationTable();
-                   host: PluginHost = PluginHost(); strictRenderErrors: bool = false):
+proc renderPath(path: string; contentDir: string; manifest: RouteManifest;
+                cfg: DocsConfig; versions: VersionCatalog; locales: LocaleCatalog;
+                translations: TranslationTable; host: PluginHost;
+                strictRenderErrors: bool; logNotFound: bool):
     tuple[status: int, html: string] =
+  ## The one render path behind `renderRoute` and `renderNotFoundPage`, which
+  ## differ only in `logNotFound`: whether a path no route matches logs the
+  ## `docs_route_not_found` warning. The rest of this comment is the contract
+  ## both share.
   ## Renders `path` to `(status, html)` against `manifest`: a matched
   ## entry loads its own bound content file (`RouteMeta.contentPath`)
   ## and renders through the real rendering shell; an unmatched path
@@ -106,6 +116,12 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
   ## `translations`-driven UI strings, `hreflang` alternates in `<head>`, and a
   ## `<html lang>` attribute. When `locales` is empty the whole i18n block is
   ## inert -- the exact pre-M10 behaviour.
+  ## A site mounted under a host with a base path (`config.marksHostLinks`)
+  ## renders the host's links -- logo, header links and the `<a>` elements of
+  ## `footerHtml` -- marked with `base_path.hostLinkAttr`, so the base-path
+  ## pass (`base_path.applyBasePathHtml`) keeps their URLs. Every other
+  ## configuration renders exactly as before.
+  let cfg = withHostLinksMarked(cfg)
   let localeOn = locales.locales.len > 0
   let versioningOn = versions.versions.len > 0
   let lres = resolveLocalePath(locales, path)
@@ -151,7 +167,12 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
   let loadEntry = proc(contentPath: string): ContentEntry = loadContentEntry(effContentDir, contentPath)
   let aliasEntries = buildAliasRouteEntries(effManifest, loadEntry)
   let entry = matchRoute(withAliasRedirects(effManifest, aliasEntries), matchTarget).entry
-  if entry.status == rsNotFound:
+  ## A request for a path no route matches is logged as a warning, so the
+  ## requests a site cannot serve can be found in its log. A deliberate render
+  ## of the not-found page (`renderNotFoundPage`) is not such a request and is
+  ## not logged: see "The Not-Found Page of a Static Build" in
+  ## specs/features/error-handling-and-fallback-ui.org.
+  if entry.status == rsNotFound and logNotFound:
     warn "docs_route_not_found", path = path
   if entry.status == rsRedirect:
     info "docs_route_redirected", path = path, target = entry.redirectTo
@@ -168,7 +189,14 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
   ## analytics when configured), hashed into the CSP `script-src`. On the
   ## framework default the theme bootstrap is the head's `headTop` (inside
   ## `<head>`, after the charset meta) -- never emitted before `<head>`.
-  let headRegion = renderSecureDocumentHeadHtml(head, cfg)
+  var headRegion = renderSecureDocumentHeadHtml(head, cfg)
+  if cfg.emitLlmsTxt and entry.status == rsOk and entry.meta.contentPath.len > 0:
+    let mdHref = "/" & markdownRelPath(entry.canonicalPath)
+    let altLinks =
+      "<link rel=\"alternate\" type=\"text/markdown\" href=\"" & mdHref & "\">" &
+      "<link rel=\"describedby\" type=\"text/plain\" href=\"" &
+        agentIndexHeadHref(cfg, "/llms.txt") & "\">"
+    headRegion = headRegion.replace("</head>", altLinks & "</head>")
 
   proc siteNavigation(): NavigationViewModel =
     ## M6 deliverable 2: EVERY page kind -- including the typed 404 and a
@@ -178,7 +206,8 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
     let navPages = buildNavPages(effManifest, loadEntry)
     let activePath = if entry.status == rsOk: entry.canonicalPath else: ""
     buildNavigationViewModel(navPages, activePath, sectionOrder = cfg.sectionOrder,
-                             expandAll = cfg.expandAllNavSections)
+                             expandAll = cfg.expandAllNavSections,
+                             sectionLabels = cfg.sectionLabels)
 
   proc fallbackHtml(): string =
     ## The HTTP-500 page: normal shell chrome with an error notice in place
@@ -188,7 +217,8 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
     let vm = SiteShellViewModel(head: head, pageKind: entry.pageKind,
                                  pageTitle: entry.meta.title, navigation: nav,
                                  siteLogo: cfg.siteLogo, logoHref: cfg.logoHref,
-                                 footerHtml: cfg.footerHtml, chrome: chromeOf(cfg))
+                                 footerHtml: cfg.footerHtml, chrome: chromeOf(cfg),
+                                 serverSearch: cfg.search)
     htmlOpen & headRegion & "<body>" & bodyChrome &
       renderErrorFallbackHtml(vm) & "</body></html>"
 
@@ -223,7 +253,8 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       let navPages = buildNavPages(effManifest, loadEntry)
       let navigation = buildNavigationViewModel(navPages, entry.canonicalPath, doc.headingTree,
                                                 sectionOrder = cfg.sectionOrder,
-                                                expandAll = cfg.expandAllNavSections)
+                                                expandAll = cfg.expandAllNavSections,
+                                                sectionLabels = cfg.sectionLabels)
       ## `layout: minimal` front matter opts a page into the auth-style
       ## minimal-chrome frame (no sidebar/header-nav/TOC/footer); every other
       ## page keeps the full docs chrome, unchanged.
@@ -231,6 +262,7 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
           renderMarkdownPageHtml(pageTitle, doc.blocks, navigation,
+            serverSearch = cfg.search,
             siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml,
             chrome = chromeOf(cfg), minimal = minimal) & "</body></html>"
     elif entry.pageKind == pkApiReference:
@@ -247,10 +279,12 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       let navPages = buildNavPages(effManifest, loadEntry)
       let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
                                                 sectionOrder = cfg.sectionOrder,
-                                                expandAll = cfg.expandAllNavSections)
+                                                expandAll = cfg.expandAllNavSections,
+                                                sectionLabels = cfg.sectionLabels)
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
           renderApiReferencePageHtml(pageTitle, apiVm, navigation,
+            serverSearch = cfg.search,
             siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg)) & "</body></html>"
     elif entry.pageKind == pkSymbolReference:
       ## M8 deliverable 1: the route's `contentPath` binds to a
@@ -266,10 +300,12 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       let navPages = buildNavPages(effManifest, loadEntry)
       let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
                                                 sectionOrder = cfg.sectionOrder,
-                                                expandAll = cfg.expandAllNavSections)
+                                                expandAll = cfg.expandAllNavSections,
+                                                sectionLabels = cfg.sectionLabels)
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
           renderSymbolReferencePageHtml(pageTitle, symVm, navigation,
+            serverSearch = cfg.search,
             siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg)) & "</body></html>"
     elif entry.pageKind == pkTutorial:
       ## M10 deliverable 1: the route's `contentPath` binds to a
@@ -294,10 +330,12 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
       let navPages = buildNavPages(effManifest, loadEntry)
       let navigation = buildNavigationViewModel(navPages, entry.canonicalPath, doc.headingTree,
                                                 sectionOrder = cfg.sectionOrder,
-                                                expandAll = cfg.expandAllNavSections)
+                                                expandAll = cfg.expandAllNavSections,
+                                                sectionLabels = cfg.sectionLabels)
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
           renderTutorialPageHtml(pageTitle, tut, doc.blocks, navigation,
+            serverSearch = cfg.search,
             siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg)) & "</body></html>"
     else:
       let navigation = siteNavigation()
@@ -339,3 +377,34 @@ proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
     error "docs_render_error", path = path, contentPath = entry.meta.contentPath,
       error = e.msg
     result = (500, renderToString(fallbackHtml))
+
+proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
+                   manifest: RouteManifest = buildManifestFromContent(contentDir);
+                   cfg: DocsConfig = docsConfig();
+                   versions: VersionCatalog = VersionCatalog();
+                   locales: LocaleCatalog = LocaleCatalog();
+                   translations: TranslationTable = TranslationTable();
+                   host: PluginHost = PluginHost(); strictRenderErrors: bool = false):
+    tuple[status: int, html: string] =
+  ## Renders the requested `path` to `(status, html)` against `manifest`,
+  ## exactly as `renderPath` documents. A path no route matches renders the
+  ## manifest's typed not-found page with status 404 and logs the warning
+  ## event `docs_route_not_found` with the path.
+  renderPath(path, contentDir, manifest, cfg, versions, locales, translations,
+             host, strictRenderErrors, logNotFound = true)
+
+proc renderNotFoundPage*(contentDir: string = "tests/fixtures/mini-site";
+                         manifest: RouteManifest = buildManifestFromContent(contentDir);
+                         cfg: DocsConfig = docsConfig();
+                         host: PluginHost = PluginHost(); strictRenderErrors: bool = false):
+    tuple[status: int, html: string] =
+  ## Renders the manifest's typed not-found page on purpose, as `buildSite`
+  ## does to write `404.html`: `renderRoute` of `notFoundProbePath`, through
+  ## every one of its steps, except that it logs no `docs_route_not_found`
+  ## warning, because no reader asked for a missing page. The status is 404;
+  ## a manifest with a pattern that matches any path has no not-found page,
+  ## and the result is then that route's page with its own status, which a
+  ## caller must check.
+  renderPath(notFoundProbePath, contentDir, manifest, cfg, VersionCatalog(),
+             LocaleCatalog(), TranslationTable(), host, strictRenderErrors,
+             logNotFound = false)
