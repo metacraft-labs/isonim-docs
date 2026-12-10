@@ -251,6 +251,11 @@ docs-cli *ARGS:
 release-gate: docs-test docs-smoke docs-build docs-build-golden-check
     @echo "RELEASE GATE PASSED: tests green (C+JS), smoke ok, site built to ./public, goldens identical"
 
+# Every sibling a config.nims puts on Nim's search path is declared in
+# repro.nim, pinned in repro.lock and cloned by CI (.github/sibling-repos).
+test-siblings:
+    bash tests/test_config_siblings_are_pinned.sh
+
 # Entering the dev shell from another git repository must write nothing there.
 # Runs `nix develop`, so it is not part of the in-shell test recipes.
 test-dev-shell:

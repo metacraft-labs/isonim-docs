@@ -24,7 +24,7 @@ jobs:
       contents: write # push the built site to the gh-pages branch
     steps:
       # The primary checkout stays at GITHUB_WORKSPACE. The shared helper
-      # restores all five declared adjacent source repositories from repro.lock;
+      # restores every declared adjacent source repository from repro.lock;
       # the owning docs flake supplies the immutable development toolchain.
       - name: Check out isonim-docs
         uses: actions/checkout@v4
