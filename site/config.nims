@@ -18,7 +18,7 @@
 import std/os
 
 let root = currentSourcePath().parentDir()
-let siblingRoot = root / "../.." ## .../codetracer-ci-refactor/
+let siblingRoot = root / "../.." ## the workspace root, two directories up
 
 switch("path", siblingRoot / "isonim-docs/src") ## the framework being documented, a PATH dependency
 switch("path", siblingRoot / "isonim/src")

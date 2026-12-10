@@ -68,6 +68,22 @@
             in
             standard
             // {
+              # This repository's own check, not a member of the standard
+              # set: it refuses the shapes a private reference takes in the
+              # published tree, such as a planning identifier, a
+              # project-management or specification repository's name, or a
+              # path into one machine's workspace (the header of
+              # scripts/check-public-hygiene.sh lists the rules). It reads the
+              # whole tree rather than the staged files, so it runs on every
+              # commit; it needs only bash, coreutils, grep, sed and git.
+              public-hygiene = {
+                enable = true;
+                name = "public-tree hygiene";
+                entry = "${pkgs.bash}/bin/bash scripts/check-public-hygiene.sh";
+                language = "system";
+                always_run = true;
+                pass_filenames = false;
+              };
               end-of-file-fixer = standard.end-of-file-fixer // {
                 excludes = byteExactExcludes;
               };

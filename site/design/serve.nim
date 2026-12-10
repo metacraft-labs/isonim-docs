@@ -35,17 +35,17 @@ const
   designDir = currentSourcePath().parentDir()   ## .../isonim-docs/site/design
   siteDir = designDir.parentDir()                ## .../isonim-docs/site
   bindingsSidecarPath = designDir / bindingSidecarRelPath
-    ## VBIND-M7: `.../isonim-docs/site/design/.isonim/bindings.json` -- the
+    ## `.../isonim-docs/site/design/.isonim/bindings.json` -- the
     ## design pilot's binding sidecar. Explicitly NOT the DTCG token source.
 
 proc readDesignBindingsSidecar(): string =
-  ## VBIND-M7 LOAD (server side): read the design pilot's binding sidecar if it
+  ## Bindings LOAD (server side): read the design pilot's binding sidecar if it
   ## exists, else "". The bytes are embedded verbatim into the editor page so
   ## the filesystem-less JS client can rehydrate its bindings.
   if fileExists(bindingsSidecarPath): readFile(bindingsSidecarPath) else: ""
 
 proc injectBindingsGlobal*(html, sidecarJson: string): string =
-  ## VBIND-M7: splice `window.__ISONIM_BINDINGS__ = <json>;` in just before the
+  ## Splice `window.__ISONIM_BINDINGS__ = <json>;` in just before the
   ## editor bundle `<script src>` (falling back to before `</body>`), so the
   ## client can read it synchronously at startup, ahead of building the
   ## workspace. An empty sidecar injects nothing (byte-unchanged page). The JSON
@@ -77,7 +77,7 @@ proc editorPageHtml(): string =
       "<!doctype html><html><head><meta charset=\"utf-8\">" &
       "<title>Metacraft Docs Design System — Live Editor</title></head>" &
       "<body><script src=\"/assets/design_editor.js\"></script></body></html>"
-  # VBIND-M7: embed the persisted binding sidecar so the JS client rehydrates.
+  # Embed the persisted binding sidecar so the JS client rehydrates.
   injectBindingsGlobal(base, readDesignBindingsSidecar())
 
 proc renderEditor(path: string): tuple[status: int; html: string] =
@@ -114,7 +114,7 @@ proc docsSaveHandler(body: string): SaveResult =
       body: """{"ok":false,"error":""" & escapeJson(e.msg) & "}")
 
 proc writeBindingsSidecar*(sidecarPath, body: string): SaveResult =
-  ## VBIND-M7 SAVE: persist the POSTed binding sidecar JSON to `sidecarPath`.
+  ## Bindings SAVE: persist the POSTed binding sidecar JSON to `sidecarPath`.
   ## A malformed / non-object payload is REJECTED with a 4xx and the sidecar left
   ## BYTE-IDENTICAL -- mirroring the M4b save route (`docsSaveHandler`), which
   ## never lets a bad payload touch the token file. This matters: `parseBindingSidecar`
@@ -148,8 +148,8 @@ proc docsBindingsHandler(body: string): SaveResult =
 
 proc newDesignSaveServer*(): DevServer =
   ## The `just design` editor + save server: serves the editor page, the built
-  ## JS bundle and docs stylesheet under `/assets/`, the M4b save route, and the
-  ## VBIND-M7 bindings-sidecar route.
+  ## JS bundle and docs stylesheet under `/assets/`, the foundation save route,
+  ## and the bindings-sidecar route.
   ## Exposed so a test can drive the exact wiring without binding a socket.
   newDevServer(
     contentDir = "",                      # no content routes; render is overridden

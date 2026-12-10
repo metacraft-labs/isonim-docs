@@ -57,7 +57,7 @@ const
     ## Inert unless a consumer wires a `saveHandler` (default docs serving for the
     ## three consumers is byte-unchanged).
   defaultBindingsPath* = "/__isonim_bindings"
-    ## A SECOND opt-in POST endpoint (VBIND-M7), parallel to `defaultSavePath`,
+    ## A SECOND opt-in POST endpoint, parallel to `defaultSavePath`,
     ## for a consumer that persists a distinct payload on its own route -- e.g.
     ## the design editor writing its variable-binding SIDECAR while the primary
     ## save route patches the design-token file. Inert unless a `bindingsHandler`
@@ -136,7 +136,7 @@ type
     savePath*: string
       ## The path `saveHandler` answers on (default `defaultSavePath`).
     bindingsHandler*: SaveHandler
-      ## VBIND-M7: an OPTIONAL second POST handler mounted at `bindingsPath`,
+      ## An OPTIONAL second POST handler mounted at `bindingsPath`,
       ## parallel to `saveHandler`. When set, a POST to that path is dispatched
       ## to this closure (which writes the variable-binding sidecar) instead of
       ## being rendered as a route; when `nil` (default) a POST to the bindings
@@ -473,7 +473,7 @@ proc handleSave*(server: DevServer; body: string): SaveResult =
       body: "save handler failed: " & e.msg)
 
 proc handleBindings*(server: DevServer; body: string): SaveResult =
-  ## VBIND-M7: dispatches a POST bindings `body` to the consumer-supplied
+  ## Dispatches a POST bindings `body` to the consumer-supplied
   ## `bindingsHandler`. Same contract as `handleSave` but on the parallel
   ## `bindingsPath`: no handler (the default) returns 404 -- so a stray POST can
   ## never mutate anything -- and a raised handler error becomes a 500 rather
@@ -596,7 +596,7 @@ proc processRequest*(server: DevServer; req: Request) {.async.} =
         "Access-Control-Allow-Origin": "*"}))
     return
   if req.url.path == server.bindingsPath and req.reqMethod == HttpPost:
-    # VBIND-M7 opt-in variable-binding sidecar persistence: a same-origin POST
+    # Opt-in variable-binding sidecar persistence: a same-origin POST
     # from the served design editor lands here; the handler writes the sidecar.
     let saved = handleBindings(server, req.body)
     await req.respond(saved.status.HttpCode, saved.body,

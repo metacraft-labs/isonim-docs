@@ -1,45 +1,45 @@
 ## isonim-docs/site -- Verification test 3 (C-target only).
 ##
 ## Asserts the self-docs cover the WHOLE framework, not a subset: for every
-## shipped framework capability (the set from `corrective.milestones.org`
-## M1-M12) there is a real `content/` page documenting it, AND that page is a
-## genuine auto-discovered, routable member of this site's own content graph
-## (not merely a file on disk that no route serves). The capability -> page
-## mapping is derived explicitly, so dropping a page -- the self-docs
-## regressing to a subset of the framework -- fails this test. Real
-## assertions, no skips.
+## shipped framework capability (the feature map in the repository's
+## `README.md`) there is a real `content/` page documenting it, AND that
+## page is a genuine auto-discovered, routable member of this site's own
+## content graph (not merely a file on disk that no route serves). The
+## capability -> page mapping is derived explicitly, so dropping a page --
+## the self-docs regressing to a subset of the framework -- fails this test.
+## Real assertions, no skips.
 
 import std/[unittest, os, tables, sets]
 import core/routes
 
 suite "isonim-docs self-docs -- every shipped framework feature has a content page (Tier 3, C-target)":
-  test "the capability set from corrective.milestones.org M1-M12 each maps to a real content/ page":
+  test "every shipped framework capability maps to a real content/ page":
     let repoRoot = currentSourcePath().parentDir().parentDir()
     let contentDir = repoRoot / "content"
 
-    ## The shipped framework capability set (corrective.milestones.org
-    ## M1-M12), each mapped to the `content/` page that documents it. A page
-    ## may cover more than one closely-related capability (e.g. navigation
-    ## and both search paths), but every capability must map to a page that
-    ## exists and is served.
+    ## The shipped framework capability set (the README's feature map), each
+    ## mapped to the `content/` page that documents it. A page may cover more
+    ## than one closely-related capability (e.g. navigation and both search
+    ## paths), but every capability must map to a page that exists and is
+    ## served.
     let featurePages = {
-      "M1: file-based routing & auto-discovery": "routing.md",
-      "M1: content authoring & frontmatter": "getting-started.md",
-      "M2: theming & design tokens / asset pipeline": "theming.md",
-      "M3: extended markdown engine": "markdown.md",
-      "M4: isomorphic rendering (SSG/SSR/SPA) & hydration": "index.md",
-      "M5: navigation depth & client search": "navigation-and-search.md",
-      "M6: SEO artifacts & error handling": "seo.md",
-      "M7: OpenAPI REST reference": "api-reference.md",
-      "M8: library (Nim) API reference & symbol anchors": "library-reference.md",
-      "M9: live component embedding": "components.md",
-      "M10: tutorials, versioning & i18n": "tutorials.md",
-      "M11: plugin architecture": "plugins.md",
-      "M11: dev server / HMR": "dev-server.md",
-      "M11: CLI toolchain": "cli.md",
-      "M12: deployment adapter (nginx)": "deployment.md",
-      "M12: server-side search": "navigation-and-search.md",
-      "M12: CSP & analytics": "security.md",
+      "file-based routing & auto-discovery": "routing.md",
+      "content authoring & frontmatter": "getting-started.md",
+      "theming & design tokens / asset pipeline": "theming.md",
+      "extended markdown engine": "markdown.md",
+      "isomorphic rendering (SSG/SSR/SPA) & hydration": "index.md",
+      "navigation depth & client search": "navigation-and-search.md",
+      "SEO artifacts & error handling": "seo.md",
+      "OpenAPI REST reference": "api-reference.md",
+      "library (Nim) API reference & symbol anchors": "library-reference.md",
+      "live component embedding": "components.md",
+      "tutorials, versioning & i18n": "tutorials.md",
+      "plugin architecture": "plugins.md",
+      "dev server / HMR": "dev-server.md",
+      "CLI toolchain": "cli.md",
+      "deployment adapter (nginx)": "deployment.md",
+      "server-side search": "navigation-and-search.md",
+      "CSP & analytics": "security.md",
     }.toOrderedTable
 
     ## The pages the framework's own auto-discovery actually finds -- the set

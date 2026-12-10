@@ -175,7 +175,8 @@ proc mountedMarkdownPage*(contentPath: string): tuple[title: string, blocks: seq
 ##
 ## Reading a real, *live* `<input>` value or a `KeyboardEvent`'s `.key`
 ## needs a real browser property, which `isonim/web/dom_api` doesn't
-## expose (its `Element`/`Event` bindings only cover what M0-M3 needed)
+## expose (its `Element`/`Event` bindings only cover what the framework's
+## own components needed)
 ## -- so these three bindings are the one place this module reaches past
 ## `dom_api` with its own `importcpp` property-access glue, exactly the
 ## same idiom `dom_api.nim` itself uses throughout (`"#.value"`/

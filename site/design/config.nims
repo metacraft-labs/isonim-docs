@@ -12,7 +12,7 @@
 import std/os
 
 let root = currentSourcePath().parentDir()          ## .../isonim-docs/site/design
-let siblingRoot = root / "../../.."                 ## .../codetracer-ci-refactor/
+let siblingRoot = root / "../../.."                 ## the workspace root, three directories up
 
 # --- editor streaming-preview import chain ---------------------------------
 switch("path", siblingRoot / "isonim-render-serve/src")

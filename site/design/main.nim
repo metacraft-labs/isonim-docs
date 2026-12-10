@@ -41,7 +41,7 @@ proc main() =
     # docs token file and lets `just dev-docs` hot-reload the live docs.
     foundationSave = docsFetchPersist())
 
-  # VBIND-M7 LOAD: the save server embeds `design/.isonim/bindings.json` as
+  # Bindings LOAD: the save server embeds `design/.isonim/bindings.json` as
   # `window.__ISONIM_BINDINGS__` ahead of this bundle. Seed the workspace's
   # binding metadata from it BEFORE mounting, so `applyWorkspace` rehydrates the
   # linked chips + previously-linked history. Absent/malformed ⇒ empty (no-op).
@@ -49,7 +49,7 @@ proc main() =
 
   editor = mountEditor(ws)
 
-  # VBIND-M7 SAVE: on every bind/detach, snapshot the live binding metadata and
+  # Bindings SAVE: on every bind/detach, snapshot the live binding metadata and
   # POST the serialized sidecar to the dev-server bindings route, which writes
   # `design/.isonim/bindings.json`. This NEVER touches the DTCG token source.
   editor.inspector.onBindingsChanged = proc() {.closure.} =

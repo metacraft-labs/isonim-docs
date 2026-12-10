@@ -1,7 +1,7 @@
 ## DTCG -> EditorWorkspace adapter for the live Metacraft docs design system.
 ##
-## This is the READ/PREVIEW half of the "live design-system editor" track
-## (design-system-editor.milestones.org M1). It takes the *resolved docs
+## This is the READ/PREVIEW half of the live design-system editor (its
+## ROUND-TRIP half is `dtcg_writeback.nim`). It takes the *resolved docs
 ## token layer* -- a `core/docs_tokens.DocsTokenLayer` (the `--docs-*`
 ## variable bindings) plus the `core/tokens.TokenSet` its `bkToken`
 ## bindings resolve against -- and turns it into an
@@ -50,7 +50,7 @@ const DocsThemeSource* = "site/src/theme_tokens.nim"
   ## M2 write-back have a real anchor.
 
 const docsBindingsEndpoint* = "/__isonim_bindings"
-  ## VBIND-M7: the dev-server POST route the live editor persists its
+  ## The dev-server POST route the live editor persists its
   ## variable-binding SIDECAR to, PARALLEL to `docsSaveEndpoint`. The JS mount
   ## harness (`design/main.nim`) POSTs the collected binding metadata here on
   ## every bind/detach; the native save server (`design/serve.nim`) mounts a
@@ -58,7 +58,7 @@ const docsBindingsEndpoint* = "/__isonim_bindings"
   ## token source (`codetracer-docs.tokens.json`) is NEVER written on this route.
 
 const docsBindingsGlobal* = "__ISONIM_BINDINGS__"
-  ## VBIND-M7: the `window` global the save server injects the sidecar JSON into
+  ## The `window` global the save server injects the sidecar JSON into
   ## (the JS client has no filesystem, so LOADING the sidecar is the server's
   ## job). `design/serve.nim` reads `design/.isonim/bindings.json` and embeds it
   ## as `window.__ISONIM_BINDINGS__ = <json>` ahead of the editor bundle;
@@ -687,13 +687,13 @@ when defined(js):
       postDocsFoundationSave(endpoint, varName, side, value))
 
   proc postDocsBindingsSave*(endpoint, sidecarJson: string) =
-    ## VBIND-M7 SAVE: POST the serialized binding sidecar JSON to `endpoint`
+    ## Bindings SAVE: POST the serialized binding sidecar JSON to `endpoint`
     ## (fire-and-forget, same as the foundation-save POST). The server writes it
     ## to `design/.isonim/bindings.json`; a reload rehydrates from that file.
     jsPostJson(endpoint.cstring, sidecarJson.cstring)
 
   proc readInjectedBindingsSidecar*(): string =
-    ## VBIND-M7 LOAD (client side): read the sidecar JSON the save server
+    ## Bindings LOAD (client side): read the sidecar JSON the save server
     ## embedded as `window.__ISONIM_BINDINGS__`. Returns "" when absent (no
     ## sidecar on the server, or the page was opened `file://` without the
     ## server), which `loadBindingSidecar` treats as a no-op load.

@@ -1,6 +1,6 @@
-## VBIND-M7 (docs pilot): variable-binding sidecar persistence, native half.
+## Docs pilot: variable-binding sidecar persistence, native half.
 ##
-## PART A of VBIND-M7 closes the loop for the docs design editor: a bind/detach
+## The native half closes the loop for the docs design editor: a bind/detach
 ## POSTs the collected binding metadata to a NEW dev-server route
 ## (``/__isonim_bindings``), parallel to the M4b ``/__isonim_save`` foundation
 ## route, which writes ``design/.isonim/bindings.json`` server-side; and on
@@ -63,7 +63,7 @@ const SamplePayload = """
 # 1. Save route
 # ---------------------------------------------------------------------------
 
-suite "VBIND-M7 docs: bindings route writes the sidecar (DTCG untouched)":
+suite "docs: bindings route writes the sidecar (DTCG untouched)":
 
   test "a valid POST writes design/.isonim/bindings.json that round-trips":
     let sidecar = tempSidecar()
@@ -120,7 +120,7 @@ suite "VBIND-M7 docs: bindings route writes the sidecar (DTCG untouched)":
 # 2. Load: building the workspace rehydrates from an existing sidecar
 # ---------------------------------------------------------------------------
 
-suite "VBIND-M7 docs: building the workspace loads an existing sidecar":
+suite "docs: building the workspace loads an existing sidecar":
 
   test "an existing sidecar rehydrates propertyBindings on the docs workspace":
     let dtcgBefore = readFile(docsDesignSystemPath)

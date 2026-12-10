@@ -1,8 +1,8 @@
 ## DTCG source write-back for the live Metacraft docs design-system editor.
 ##
-## This is the ROUND-TRIP half of the "live design-system editor" track
-## (design-system-editor.milestones.org M2). M1 read the DTCG token set into
-## an `EditorWorkspace` and previewed edits; this module persists an edit
+## This is the ROUND-TRIP half of the live design-system editor. Its
+## READ/PREVIEW half (`dtcg_workspace.nim`) reads the DTCG token set into
+## an `EditorWorkspace` and previews edits; this module persists an edit
 ## back to the `codetracer-design-system/*.json` DTCG source, closing the
 ## loop so a saved edit -> reload (`core/tokens`) -> re-emit
 ## (`core/docs_tokens.emitTokensCss`) restyles the site.

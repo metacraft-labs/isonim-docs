@@ -77,7 +77,7 @@ proc compileExample(tmpDir, siblingRoot: string; ex: RunnableExample): tuple[ok:
 suite "isonim-docs self-docs examples -- every `nim runnable` fence in content/ compiles (Tier 3, C-target)":
   test "extracting and compiling every real content/ dir `nim runnable` fence succeeds":
     let repoRoot = currentSourcePath().parentDir().parentDir()
-    let siblingRoot = repoRoot.parentDir().parentDir() # .../codetracer-ci-refactor/
+    let siblingRoot = repoRoot.parentDir().parentDir() # the workspace root, two directories up
     let contentDir = repoRoot / "content"
     let manifest = buildManifestFromContent(contentDir)
     let examples = collectRunnableExamples(contentDir, manifest)

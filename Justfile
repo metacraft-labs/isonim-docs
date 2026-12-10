@@ -256,6 +256,18 @@ release-gate: docs-test docs-smoke docs-build docs-build-golden-check
 test-dev-shell:
     bash tests/test_dev_shell_writes_nothing_elsewhere.sh
 
+# No private references in the published tree. Also a pre-commit hook
+# (flake.nix); the script's header lists the rules. Arguments pass through:
+# `just check-public-hygiene --commits origin/agents..HEAD` reads the messages
+# of unpushed commits.
+check-public-hygiene *ARGS:
+    bash scripts/check-public-hygiene.sh {{ARGS}}
+
+# The public-hygiene check refuses each shape it names, and only those, and
+# this repository's own tree passes it.
+test-check-public-hygiene:
+    bash tests/test_check_public_hygiene.sh
+
 # Optional real build-time renderer/loader diagnostics integration.
 test-content-tools:
     nix develop ../isonim#content-tools --command nim c -r --out:build/test_content_math_references tests/docs/test_content_math_references.nim
