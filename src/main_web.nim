@@ -48,6 +48,7 @@ import ./core/shell_vm
 import isonim/content/markdown
 import ./core/navigation_vm
 import ./core/references
+import ./core/directive_links
 import ./core/search_vm
 import ./core/server_search
 import ./core/server_search_vm
@@ -807,8 +808,12 @@ proc cachedMarkdownDoc(manifest: RouteManifest; contentPath: string;
                         resolveSymbol: proc(sym: string): string {.closure.} = nil): MarkdownDoc =
   if parsedMarkdownDocCache.hasKey(contentPath):
     return parsedMarkdownDocCache[contentPath]
+  let resolveContentPath = makeContentPathResolver(manifest)
   result = parseMarkdownDoc(contentEntry.page.body, contentEntry.source.path,
-                             makeContentPathResolver(manifest), resolveSymbol)
+                             resolveContentPath, resolveSymbol)
+  # Cards, hero buttons and buttons link like paragraph links do, as the
+  # SSR render resolves them (`plugin.parseMarkdownDocWithPlugins`).
+  discard resolveDirectiveLinks(result, contentEntry.source.path, resolveContentPath)
   parsedMarkdownDocCache[contentPath] = result
 
 proc isMarkdownDocCached*(contentPath: string): bool =

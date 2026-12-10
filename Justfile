@@ -84,6 +84,7 @@ docs-test-c:
     nim c -r tests/docs/test_static_not_found_page.nim
     nim c -r tests/docs/test_breadcrumb_section_links.nim
     nim c -r tests/docs/test_relative_link_targets.nim
+    nim c -r tests/docs/test_directive_link_targets.nim
     nim c -r tests/docs/test_linked_content_files.nim
     nim c -r tests/docs/host_module_named_ssr/test_render_route_through_scaffold.nim
     nim c -r tests/tokens/test_token_css_emitter.nim

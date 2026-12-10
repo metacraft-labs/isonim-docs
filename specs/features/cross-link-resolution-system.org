@@ -31,6 +31,11 @@ path from the content root; a =..= segment above the content root is dropped,
 so a resolved path always lies inside it. A =#fragment= is kept apart from
 the path, and so is a =?query=.
 
+The =href= of a =:::card=, of a =:::hero= action button and of a
+=:::button= is a link the author wrote as well, and follows the same rule
+as a link in a paragraph: it is rendered as the resolved target and checked
+like any other link.
+
 The resolved path is one of:
 
 - a page source, when it ends in =.md=: the link points at that page's route;
@@ -101,3 +106,4 @@ graph does not know. Images are not links and are not part of this check.
 - [ ] A relative link that climbs above the content root and names no page or file once resolved is reported
 - [ ] A static build writes every content file a published page links to at the path the rendered link names, with or without a base path
 - [ ] A static build writes no content file that no published page links to
+- [ ] A relative card, hero button or button link renders as the URL of the page or file it names, and is reported when it names nothing
