@@ -72,6 +72,14 @@ the file is served at:
   supplies through =publicDir= is replaced by the content file the link
   names.
 
+A card's =icon= (=:::card icon="img/x.svg"=) names an image relative to the
+page source, as an inline image's =src= does, and is resolved the same way,
+with the same resolver: a card icon and an inline image naming the same file
+render the same URL. Absolute, protocol-relative and root-relative icons are
+left as written. =buildSite= copies the content file a relative icon names
+exactly as it copies a linked file, under the rules above. An icon is an
+image, not a link, so the link check does not read it.
+
 A link to a file that does not exist copies nothing; the link check reports
 it. The link check (=checkContentGraph= and
 =validateContentGraph=, run by the =check_links= gate) reports a relative
@@ -101,3 +109,4 @@ graph does not know. Images are not links and are not part of this check.
 - [ ] A relative link that climbs above the content root and names no page or file once resolved is reported
 - [ ] A static build writes every content file a published page links to at the path the rendered link names, with or without a base path
 - [ ] A static build writes no content file that no published page links to
+- [ ] A relative card icon renders the URL an inline image naming the same file renders, and a static build writes the file it names at that URL

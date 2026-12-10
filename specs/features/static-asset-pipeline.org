@@ -66,6 +66,7 @@ a download or a diagram (=[the sample](./sample.zip)=). Such a file is not an
 asset of the framework: the author names it, and the rendered link carries
 its own name. The build copies it byte for byte to the path the link
 resolves to, without a content hash and without an entry in the asset
-manifest, and copies no content file that no published page links. The
-rules, and how the link is resolved, are in =cross-link-resolution-system.org=,
-"Relative Links".
+manifest, and copies no content file that no published page links. A
+relative card icon (=:::card icon="img/x.svg"=) names a file the same way and
+is copied the same way. The rules, and how the link is resolved, are in
+=cross-link-resolution-system.org=, "Relative Links".

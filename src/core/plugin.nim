@@ -31,6 +31,7 @@
 import ./config
 import isonim/content/markdown
 import isonim/content/directives
+import ./card_icons
 
 export DirectiveRenderer, DirectiveRegistration
 
@@ -151,12 +152,30 @@ proc parseMarkdownDocWithPlugins*(host: PluginHost; body: string;
     resolveContentPath: proc(contentRelPath: string): string {.closure.} = nil;
     resolveSymbol: proc(sym: string): string {.closure.} = nil;
     isComponentKnown: proc(name: string): bool {.closure.} = nil;
-    firstLine: int = 1): MarkdownDoc =
+    firstLine: int = 1; cardIcons: var seq[string]): MarkdownDoc =
   ## The one entry point the render pipeline uses to parse a page through
   ## the plugin host: `preParse` transforms the raw text, the host's
   ## custom directives are wired into `parseMarkdownDoc` (so a registered
   ## `:::name` renders), then `postParse` runs over the resulting AST.
-  ## With an empty host this is exactly `parseMarkdownDoc(body, ...)` --
-  ## the directive closures are nil and both hook loops are no-ops.
-  parseMarkdownDocWithHooks(host.parseHooks, body, sourceRelPath,
+  ## Last, every card's `icon` (including any a `postParse` hook or a
+  ## plugin directive added) is resolved with the same `resolveContentPath`
+  ## the page's inline images were (`card_icons.resolveCardIcons`), and the
+  ## icons that were relative are appended to `cardIcons`, so the build can
+  ## publish the files they name. With an empty host this is exactly
+  ## `parseMarkdownDoc(body, ...)` followed by that step -- the directive
+  ## closures are nil and both hook loops are no-ops.
+  result = parseMarkdownDocWithHooks(host.parseHooks, body, sourceRelPath,
     resolveContentPath, resolveSymbol, isComponentKnown, firstLine)
+  cardIcons.add resolveCardIcons(result, sourceRelPath, resolveContentPath)
+
+proc parseMarkdownDocWithPlugins*(host: PluginHost; body: string;
+    sourceRelPath: string = "";
+    resolveContentPath: proc(contentRelPath: string): string {.closure.} = nil;
+    resolveSymbol: proc(sym: string): string {.closure.} = nil;
+    isComponentKnown: proc(name: string): bool {.closure.} = nil;
+    firstLine: int = 1): MarkdownDoc =
+  ## `parseMarkdownDocWithPlugins` for a caller that renders the page and
+  ## does not publish the files its card icons name.
+  var cardIcons: seq[string]
+  parseMarkdownDocWithPlugins(host, body, sourceRelPath, resolveContentPath,
+    resolveSymbol, isComponentKnown, firstLine, cardIcons)

@@ -20,6 +20,7 @@ docs-test-c:
     nim c -r --out:build/test_prose --nimcache:build/nimcache/test_prose tests/docs/test_prose.nim
     nim c -r tests/docs/test_markdown_tabs.nim
     nim c -r tests/docs/test_content_components.nim
+    nim c -r tests/docs/test_card_icon_path.nim
     nim c -r tests/docs/test_syntax_highlight.nim
     nim c -r tests/docs/test_code_copy_mock.nim
     nim c -r tests/docs/test_markdown_renderroute.nim
@@ -115,6 +116,7 @@ docs-test-js: tailwind-bootstrap
     nim js -r --out:build/test_prose.js --nimcache:build/nimcache/test_prose_js tests/docs/test_prose.nim
     nim js -r tests/docs/test_markdown_tabs.nim
     nim js -r tests/docs/test_content_components.nim
+    nim js -r tests/docs/test_card_icon_path.nim
     nim js -r tests/docs/test_syntax_highlight.nim
     nim js -r tests/docs/test_code_copy_mock.nim
     nim js -r tests/docs/test_markdown_browser_mount.nim

@@ -201,6 +201,18 @@ proc linkedFilePaths*(doc: MarkdownDoc): seq[string] =
     if path.len > 0 and not isPageHref(path):
       result.add path
 
+proc imageFilePaths*(images: seq[string]): seq[string] =
+  ## The `/`-rooted paths (from the content root) of the files the resolved
+  ## relative image targets `images` name (a page's card icons, as
+  ## `card_icons.resolveCardIcons` returns them), without their `?query` and
+  ## `#fragment`, in order and with repeats. An image is not a link and is
+  ## not checked, but the build publishes the file it names, as it does a
+  ## linked file.
+  for image in images:
+    let path = splitLinkTarget(image).path
+    if path.len > 0 and path != "/":
+      result.add path
+
 proc findDuplicateRoutePaths*(entries: seq[ContentEntry]): seq[ReferenceIssue] =
   ## Flags content entries whose own derived `routePath` collides with an
   ## earlier entry's -- two authored files that would resolve to the
@@ -341,7 +353,10 @@ when not defined(js):
                                   ## joined `.msg`.
 
   type
-    BoundPage = tuple[route: string, source: ContentSource, doc: MarkdownDoc]
+    BoundPage = tuple[route: string, source: ContentSource, doc: MarkdownDoc,
+                      cardIcons: seq[string]]
+      ## `cardIcons`: the page's relative card icons, which the parse
+      ## resolved and returned (`plugin.parseMarkdownDocWithPlugins`).
 
   proc loadBoundPages(contentDir: string; manifest: RouteManifest;
                       includeDrafts: bool; host: PluginHost;
@@ -369,10 +384,11 @@ when not defined(js):
         host
       else:
         PluginHost()
+      var cardIcons: seq[string]
       let doc = parseMarkdownDocWithPlugins(pageHost, entry.page.body,
         entry.source.path, resolveContentPath, resolveSymbol,
-        firstLine = entry.page.bodyLine)
-      result.bound.add (route, entry.source, doc)
+        firstLine = entry.page.bodyLine, cardIcons = cardIcons)
+      result.bound.add (route, entry.source, doc, cardIcons)
 
   proc contentFilePaths(contentDir: string): HashSet[string] =
     ## Every file of the content directory, as the `/`-rooted path a
@@ -384,9 +400,11 @@ when not defined(js):
   proc linkedContentFiles*(contentDir: string; manifest: RouteManifest;
                            host: PluginHost = PluginHost()): seq[string] =
     ## The files of `contentDir` that a page the manifest publishes links
-    ## to by a relative link: each one's path relative to `contentDir`
-    ## (`/`-separated, no leading `/`), which is also the path below the site
-    ## root that the rendered link names, sorted and without repeats. Pages
+    ## to by a relative link, or names as a relative card icon (an image,
+    ## resolved like an inline image's `src`): each one's path relative to
+    ## `contentDir` (`/`-separated, no leading `/`), which is also the path
+    ## below the site root that the rendered link names, sorted and without
+    ## repeats. Pages
     ## are parsed as `checkContentGraph` parses them (pass the build's
     ## `host`), so a file link the check accepts is in this list. A link to a
     ## file that does not exist is left out (the check reports it), and so is
@@ -402,7 +420,7 @@ when not defined(js):
     let contentFiles = contentFilePaths(contentDir)
     var linked = initHashSet[string]()
     for page in pages.bound:
-      for path in linkedFilePaths(page.doc):
+      for path in linkedFilePaths(page.doc) & imageFilePaths(page.cardIcons):
         if path in contentFiles and not path.toLowerAscii.endsWith(".md"):
           linked.incl path
     for path in linked:

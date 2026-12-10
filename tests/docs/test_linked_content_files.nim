@@ -155,3 +155,30 @@ suite "buildSite writes the content files its pages link to (C-target)":
         discard buildSite(outDir = clashOut, contentDir = fixtureDir / "content",
                           assetsDir = fixtureDir / "no-assets", cfg = siteConfig())
       check not dirExists(clashOut)
+
+  test "a card icon's file is written at the URL its rendered <img src> names":
+    # A card's `icon` names an image relative to the page source, as an
+    # inline image does; the build serves it where the rendered icon points,
+    # with or without a base path. A root-relative icon names a path on the
+    # host, not a content file, and copies nothing.
+    for basePath in ["", "/docs"]:
+      withFixtureDir:
+        writeFixture(fixtureDir)
+        writeFixtureFile(fixtureDir, "content" / "guide" / "intro.md",
+          "---\ndescription: Intro.\n---\n# Intro\n\n" &
+          ":::cards\n" &
+          ":::card title=\"Start\" icon=\"img/x.svg\" href=\"https://example.com/start\"\n" &
+          "First steps.\n" &
+          ":::card title=\"Host\" icon=\"/img/root.svg\" href=\"https://example.com/host\"\n" &
+          "On the host.\n" &
+          ":::\n")
+        writeFixtureFile(fixtureDir, "content" / "guide" / "img" / "x.svg", "<svg id=\"x\"/>")
+        writeFixtureFile(fixtureDir, "content" / "img" / "root.svg", "<svg id=\"root\"/>")
+        let outDir = fixtureDir / "out"
+        check buildSite(outDir = outDir, contentDir = fixtureDir / "content",
+                        assetsDir = fixtureDir / "no-assets", cfg = siteConfig(basePath)) == 2
+        let intro = readFile(outDir / "guide" / "intro" / "index.html")
+        require intro.contains("<img src=\"" & basePath & "/guide/img/x.svg\"")
+        check served(servedFile(outDir, basePath, basePath & "/guide/img/x.svg")) == "<svg id=\"x\"/>"
+        require intro.contains("<img src=\"" & basePath & "/img/root.svg\"")
+        check not fileExists(outDir / "img" / "root.svg")
