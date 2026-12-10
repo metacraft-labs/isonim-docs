@@ -23,12 +23,13 @@ when defined(js):
 import std/[unittest, os, strutils, tables]
 import ../../src/cli
 import ../../src/core/config
+import ../../src/core/content
 import ./helpers/fixture_dir
 
 proc writeMiniSite(dir: string) =
   writeFixtureFile(dir, "index.md", "# Fixture Home\n\nHello from the CLI build.")
   writeFixtureFile(dir, "guide/alpha.md",
-    "---\ntitle: Alpha\nnav_order: 1\n---\n# Alpha\n\nAlpha body.")
+    "---\ntitle: Alpha\norder: 1\n---\n# Alpha\n\nAlpha body.")
 
 suite "docs CLI toolchain -- pure core over real fixtures (M11 deliverable 3, C-target)":
 
@@ -96,6 +97,30 @@ bad line without eq
       check readFile(siteDir / ".env").contains("SITE_TITLE")
       # Reports what it created.
       check io.outLines.join("\n").contains("content/index.md")
+
+  test "init scaffold orders its pages with the supported `order` front matter":
+    # The scaffold is the first front matter a new site author sees, so it
+    # must use the documented `order:` key; an unknown key is ignored by
+    # the parser and every page would silently fall back to order 0.
+    withFixtureDir:
+      let siteDir = fixtureDir / "ordered"
+      var io = initCliIo()
+      check runCli(io, @["init", siteDir]) == 0
+      let entries = loadContentEntries(siteDir / "content")
+      check entries.len == 2
+      var orders = initTable[string, int]()
+      for e in entries:
+        orders[e.source.path] = e.front.order
+      check orders.getOrDefault("index.md", -1) == 0
+      check orders.getOrDefault("getting-started.md", -1) == 1
+      if entries.len == 2:
+        check entries[0].source.path == "index.md"
+        check entries[1].source.path == "getting-started.md"
+
+  test "the build fixture's Alpha page declares its position with `order`":
+    withFixtureDir:
+      writeMiniSite(fixtureDir)
+      check loadContentEntry(fixtureDir, "guide/alpha.md").front.order == 1
 
   test "a freshly-scaffolded site builds from its own root (self-sufficient)":
     withFixtureDir:
