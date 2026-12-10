@@ -132,7 +132,8 @@ proc checkPageReferences*(doc: MarkdownDoc; source: ContentSource; ownRoutePath:
                            aliases: Table[string, string] = initTable[string, string]();
                            symbolIndex: Table[string, string] = initTable[string, string]();
                            contentFiles: HashSet[string] = initHashSet[string]();
-                           checkFiles = false):
+                           checkFiles = false;
+                           directiveLinks: seq[InlineSpan] = @[]):
     seq[ReferenceIssue] =
   ## Checks every internal link `doc` carries against the rest of the
   ## content graph: a same-page `#fragment` must name one of this page's
@@ -148,7 +149,10 @@ proc checkPageReferences*(doc: MarkdownDoc; source: ContentSource; ownRoutePath:
   ## is on and its path (`/`-rooted, from the content root) is not in
   ## `contentFiles`; with `checkFiles` off, the default, file links are not
   ## checked. A `?query` is not part of the path either way.
-  for span in linkSpans(doc.blocks):
+  ## `directiveLinks` are the page's card, hero button and button links
+  ## (`directive_links.resolveDirectiveLinks`), checked like every other
+  ## link: they are links the author wrote, too.
+  for span in linkSpans(doc.blocks) & directiveLinks:
     let href = span.href
     if href.len == 0: continue
     if href[0] == '#':
@@ -188,14 +192,15 @@ proc checkPageReferences*(doc: MarkdownDoc; source: ContentSource; ownRoutePath:
       result.add ReferenceIssue(kind: riUnknownSymbol, sourcePath: source.path,
         sourceLine: source.line, targetHref: "[[sym:" & span.text & "]]")
 
-proc linkedFilePaths*(doc: MarkdownDoc): seq[string] =
+proc linkedFilePaths*(doc: MarkdownDoc; directiveLinks: seq[InlineSpan] = @[]): seq[string] =
   ## The `/`-rooted paths (from the content root) of the files `doc`'s
   ## relative links name -- the targets `checkPageReferences` checks against
   ## the content directory as files (`riUnknownFile`) -- without their
   ## `?query` and `#fragment`, in link order and with repeats. Page links,
   ## same-page fragments and external or root-relative links are not files
-  ## of the content directory and are left out.
-  for span in linkSpans(doc.blocks):
+  ## of the content directory and are left out. `directiveLinks` (the page's
+  ## card, hero button and button links) count like any other link.
+  for span in linkSpans(doc.blocks) & directiveLinks:
     if span.href.len == 0 or span.href[0] == '#' or not span.isRelative: continue
     let path = splitLinkTarget(span.href).path
     if path.len > 0 and not isPageHref(path):
@@ -341,7 +346,8 @@ when not defined(js):
                                   ## joined `.msg`.
 
   type
-    BoundPage = tuple[route: string, source: ContentSource, doc: MarkdownDoc]
+    BoundPage = tuple[route: string, source: ContentSource, doc: MarkdownDoc,
+                      directiveLinks: seq[InlineSpan]]
 
   proc loadBoundPages(contentDir: string; manifest: RouteManifest;
                       includeDrafts: bool; host: PluginHost;
@@ -369,10 +375,10 @@ when not defined(js):
         host
       else:
         PluginHost()
-      let doc = parseMarkdownDocWithPlugins(pageHost, entry.page.body,
+      let (doc, directiveLinks) = parseMarkdownPageWithPlugins(pageHost, entry.page.body,
         entry.source.path, resolveContentPath, resolveSymbol,
         firstLine = entry.page.bodyLine)
-      result.bound.add (route, entry.source, doc)
+      result.bound.add (route, entry.source, doc, directiveLinks)
 
   proc contentFilePaths(contentDir: string): HashSet[string] =
     ## Every file of the content directory, as the `/`-rooted path a
@@ -402,7 +408,7 @@ when not defined(js):
     let contentFiles = contentFilePaths(contentDir)
     var linked = initHashSet[string]()
     for page in pages.bound:
-      for path in linkedFilePaths(page.doc):
+      for path in linkedFilePaths(page.doc, page.directiveLinks):
         if path in contentFiles and not path.toLowerAscii.endsWith(".md"):
           linked.incl path
     for path in linked:
@@ -497,7 +503,8 @@ when not defined(js):
     for b in bound:
       result.add checkPageReferences(b.doc, b.source, b.route, knownRoutes,
                                       anchorsByRoute, allAliases, symbolIndex,
-                                      contentFiles, checkFiles = true)
+                                      contentFiles, checkFiles = true,
+                                      directiveLinks = b.directiveLinks)
 
   proc validateContentGraph*(contentDir: string; manifest: RouteManifest;
                               includeDrafts: bool = false;

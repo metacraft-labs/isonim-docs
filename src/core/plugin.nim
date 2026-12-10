@@ -31,6 +31,7 @@
 import ./config
 import isonim/content/markdown
 import isonim/content/directives
+import ./directive_links
 
 export DirectiveRenderer, DirectiveRegistration
 
@@ -146,6 +147,22 @@ proc renderDirectiveBlocks*(host: PluginHost; name, args, body: string): seq[Blo
 
 # --- Plugin-aware markdown parsing --------------------------------------
 
+proc parseMarkdownPageWithPlugins*(host: PluginHost; body: string;
+    sourceRelPath: string = "";
+    resolveContentPath: proc(contentRelPath: string): string {.closure.} = nil;
+    resolveSymbol: proc(sym: string): string {.closure.} = nil;
+    isComponentKnown: proc(name: string): bool {.closure.} = nil;
+    firstLine: int = 1): tuple[doc: MarkdownDoc, directiveLinks: seq[InlineSpan]] =
+  ## `parseMarkdownDocWithPlugins`, also returning the links of the page's
+  ## content directives (cards, hero buttons, buttons) as
+  ## `directive_links.resolveDirectiveLinks` returns them, for the link
+  ## check: their hrefs in `doc` are already rewritten, as a paragraph
+  ## link's are, so `doc` alone no longer says which of them were relative.
+  result.doc = parseMarkdownDocWithHooks(host.parseHooks, body, sourceRelPath,
+    resolveContentPath, resolveSymbol, isComponentKnown, firstLine)
+  result.directiveLinks = resolveDirectiveLinks(result.doc, sourceRelPath,
+    resolveContentPath)
+
 proc parseMarkdownDocWithPlugins*(host: PluginHost; body: string;
     sourceRelPath: string = "";
     resolveContentPath: proc(contentRelPath: string): string {.closure.} = nil;
@@ -157,6 +174,9 @@ proc parseMarkdownDocWithPlugins*(host: PluginHost; body: string;
   ## custom directives are wired into `parseMarkdownDoc` (so a registered
   ## `:::name` renders), then `postParse` runs over the resulting AST.
   ## With an empty host this is exactly `parseMarkdownDoc(body, ...)` --
-  ## the directive closures are nil and both hook loops are no-ops.
-  parseMarkdownDocWithHooks(host.parseHooks, body, sourceRelPath,
-    resolveContentPath, resolveSymbol, isComponentKnown, firstLine)
+  ## the directive closures are nil and both hook loops are no-ops -- with
+  ## one step after it: the hrefs of the page's cards, hero buttons and
+  ## buttons are resolved as its paragraph links are
+  ## (`directive_links.resolveDirectiveLinks`).
+  parseMarkdownPageWithPlugins(host, body, sourceRelPath, resolveContentPath,
+    resolveSymbol, isComponentKnown, firstLine).doc

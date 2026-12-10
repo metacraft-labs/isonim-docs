@@ -9,7 +9,7 @@ aliases: /old-components, /older-components
 # Components
 
 :::hero title="Welcome" subtitle="Docs for everyone"
-:::button href="start.md" variant="primary"
+:::button href="syntax.md#code-blocks" variant="primary"
 Start
 :::button href="https://example.com" variant="secondary"
 Learn more
