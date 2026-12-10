@@ -73,3 +73,37 @@ suite "shared prose in docs":
     let html = renderMarkdownBodyHtml(doc.blocks)
     check html.contains(">[text](missing.md)</h2>")
     check html.contains(">![alt](missing.png)</h2>")
+
+  test "task-list items label their checkbox in both renderers":
+    # WCAG 2.2 SC 4.1.2 (Name, Role, Value): the item's text must label its
+    # checkbox. Adjacent text inside the <li> does not name a control, disabled
+    # or not; wrapping the input and the item's inline content in a <label>
+    # does (https://html.spec.whatwg.org/multipage/forms.html#the-label-element).
+    let blocks = parseMarkdownBlocks("- [ ] todo\n- [x] *done* `now`\n- plain")
+    let html = renderMarkdownBodyHtml(blocks)
+    check html.contains("<li><label><input type=\"checkbox\" disabled> todo</label></li>")
+    check html.contains("<li><label><input type=\"checkbox\" disabled checked> " &
+      "<em>done</em> <code>now</code></label></li>")
+    check html.contains("<li>plain</li>")
+    check html.count("<label>") == 2
+    let r = MockRenderer()
+    let tree = renderMarkdownBody[MockRenderer, MockNode](r, blocks)
+    let items = findAllByTag(tree, "li")
+    check items.len == 3
+    let boxes = findAllByTag(tree, "input")
+    check boxes.len == 2
+    check findAllByTag(tree, "label").len == 2
+    for n, box in boxes:
+      let label = box.parent
+      check label != nil
+      check label.kind == mnkElement and label.tag == "label"
+      check label.parent == items[n]
+      check items[n].children.len == 1
+      check label.children[0] == box
+    check boxes[0].parent.textContent == " todo"
+    check boxes[1].parent.textContent == " done now"
+    check findByTag(boxes[1].parent, "em").textContent == "done"
+    check findByTag(boxes[1].parent, "code").textContent == "now"
+    check getAttribute(r, boxes[1], "checked") == "checked"
+    check findByTag(items[2], "label") == nil
+    check items[2].textContent == "plain"
