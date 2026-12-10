@@ -29,24 +29,32 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 PARENT="$(dirname "$REPO")"
 failures=0
-fail() { echo "FAIL: $*" >&2; failures=$((failures + 1)); }
+fail() {
+  echo "FAIL: $*" >&2
+  failures=$((failures + 1))
+}
 
 # The name of this repository's own entry in the lock; a config.nims may name
 # this checkout by that name from the parent directory (site/config.nims does).
 self="$(sed -n 's/^ *{ name = "\([^"]*\)", self = "true".*/\1/p' "$REPO/repro.lock")"
-[ -n "$self" ] || { echo "FAIL: repro.lock has no self entry" >&2; exit 1; }
+[ -n "$self" ] || {
+  echo "FAIL: repro.lock has no self entry" >&2
+  exit 1
+}
 
 # --- siblings on the search path, per config.nims directory ---------------
-declare -A on_path=()  # sibling -> the config.nims directories that reach it
+declare -A on_path=() # sibling -> the config.nims directories that reach it
 while IFS= read -r cfg; do
   dir="$(dirname "$cfg")"
-  dump="$(cd "$REPO" && nim --hints:off dump --dump.format:json "$dir/_sibling_probe.nim")" \
-    || { fail "nim dump failed for $dir"; continue; }
+  if ! dump="$(cd "$REPO" && nim --hints:off dump --dump.format:json "$dir/_sibling_probe.nim")"; then
+    fail "nim dump failed for $dir"
+    continue
+  fi
   while IFS= read -r p; do
     case "$p" in
-      "$REPO" | "$REPO"/*) continue ;;  # inside this checkout
-      "$PARENT"/*) ;;                   # a sibling of it
-      *) continue ;;                    # the Nim stdlib, the Nix store, ...
+    "$REPO" | "$REPO"/*) continue ;; # inside this checkout
+    "$PARENT"/*) ;;                  # a sibling of it
+    *) continue ;;                   # the Nim stdlib, the Nix store, ...
     esac
     name="${p#"$PARENT"/}"
     name="${name%%/*}"
@@ -70,16 +78,22 @@ mapfile -t pinned < <(awk '
   inblock { inblock = 0 }
 ' "$REPO/repro.nim" | sort)
 # repro.lock: every dependency entry other than the self entry, with a revision.
-mapfile -t locked < <(grep -v 'self = "true"' "$REPO/repro.lock" \
-  | sed -n 's/^ *{ name = "\([^"]*\)", coord_kind = "vcs", url = "[^"]*", revision = "[0-9a-f]\{40\}".*/\1/p' | sort)
+mapfile -t locked < <(grep -v 'self = "true"' "$REPO/repro.lock" |
+  sed -n 's/^ *{ name = "\([^"]*\)", coord_kind = "vcs", url = "[^"]*", revision = "[0-9a-f]\{40\}".*/\1/p' | sort)
 # repro.lock: the self entry's `depends` list.
-mapfile -t self_depends < <(sed -n 's/.*self = "true".* depends = "\([^"]*\)".*/\1/p' "$REPO/repro.lock" \
-  | tr ',' '\n' | sed '/^$/d' | sort)
+mapfile -t self_depends < <(sed -n 's/.*self = "true".* depends = "\([^"]*\)".*/\1/p' "$REPO/repro.lock" |
+  tr ',' '\n' | sed '/^$/d' | sort)
 # .github/sibling-repos: one name per line (`name` or `name=ref`), # comments.
-mapfile -t cloned < <(sed -e 's/#.*//' -e 's/=.*//' -e 's/[[:space:]]//g' "$REPO/.github/sibling-repos" \
-  | sed '/^$/d' | sort)
+mapfile -t cloned < <(sed -e 's/#.*//' -e 's/=.*//' -e 's/[[:space:]]//g' "$REPO/.github/sibling-repos" |
+  sed '/^$/d' | sort)
 
-has() { local x="$1"; shift; local e; for e in "$@"; do [ "$e" = "$x" ] && return 0; done; return 1; }
+has() {
+  local x="$1"
+  shift
+  local e
+  for e in "$@"; do [ "$e" = "$x" ] && return 0; done
+  return 1
+}
 
 for name in $(printf '%s\n' "${!on_path[@]}" | sort); do
   where="${on_path[$name]}"
@@ -89,12 +103,12 @@ for name in $(printf '%s\n' "${!on_path[@]}" | sort); do
   has "$name" "${cloned[@]}" || fail "$name is on the search path ($where) but .github/sibling-repos does not list it"
 done
 
-[ "${pinned[*]}" = "${locked[*]}" ] \
-  || fail "repro.nim pins [${pinned[*]}] but repro.lock pins [${locked[*]}]"
-[ "${pinned[*]}" = "${self_depends[*]}" ] \
-  || fail "repro.nim pins [${pinned[*]}] but repro.lock's $self entry depends on [${self_depends[*]}]"
-[ "${pinned[*]}" = "${cloned[*]}" ] \
-  || fail "repro.nim pins [${pinned[*]}] but .github/sibling-repos lists [${cloned[*]}]"
+[ "${pinned[*]}" = "${locked[*]}" ] ||
+  fail "repro.nim pins [${pinned[*]}] but repro.lock pins [${locked[*]}]"
+[ "${pinned[*]}" = "${self_depends[*]}" ] ||
+  fail "repro.nim pins [${pinned[*]}] but repro.lock's $self entry depends on [${self_depends[*]}]"
+[ "${pinned[*]}" = "${cloned[*]}" ] ||
+  fail "repro.nim pins [${pinned[*]}] but .github/sibling-repos lists [${cloned[*]}]"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
