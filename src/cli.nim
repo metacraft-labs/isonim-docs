@@ -242,7 +242,7 @@ proc scaffoldSite*(dir: string): seq[string] =
   let files = {
     "content/index.md": """---
 title: Home
-nav_order: 0
+order: 0
 ---
 # Welcome
 
@@ -251,7 +251,7 @@ This site was scaffolded by `isonim-docs init`. Edit the markdown in
 """,
     "content/getting-started.md": """---
 title: Getting Started
-nav_order: 1
+order: 1
 ---
 # Getting Started
 
