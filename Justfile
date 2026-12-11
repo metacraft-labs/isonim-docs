@@ -66,6 +66,8 @@ docs-test-c:
     nim c -r tests/docs/test_plugin_hooks.nim
     nim c -r tests/docs/test_dev_server.nim
     nim c -r tests/docs/test_cli.nim
+    nim c -r tests/docs/test_bounded_http.nim
+    nim c -r tests/docs/test_request_body_bounds.nim
     nim c -r tests/docs/test_nginx_target.nim
     nim c -r tests/docs/test_server_search.nim
     nim c -r tests/docs/test_server_search_vm.nim

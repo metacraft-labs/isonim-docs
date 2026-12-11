@@ -10,7 +10,9 @@ The development server serves routes through the framework's own
 `renderRoute` SSR path, so a route in dev renders exactly the bytes it would
 statically generate -- plus a small injected live-reload client. It is three
 cooperating pieces, each split into a pure, unit-testable core and a thin
-`std/asynchttpserver` driver.
+async driver. Requests are read with bounds: a request body sent with
+`Transfer-Encoding` (chunked) is refused with `411 Length Required` before
+any of it is read, so send bodies with a `Content-Length`, as browsers do.
 
 ## Live reload
 

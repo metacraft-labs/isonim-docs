@@ -5,7 +5,9 @@
 ## via `ssr.nim`, dev via here), so a route serves in dev exactly the
 ## bytes it would statically generate, plus a small injected live-reload
 ## client. Three cooperating pieces, each split into a pure, directly
-## unit-testable core and a thin `std/asynchttpserver` driver:
+## unit-testable core and a thin async driver (requests are read by
+## `bounded_http`, which bounds request bodies before handing
+## `std/asynchttpserver`'s `Request` to the handler):
 ##
 ##   * an HTTP handler (`handleRoute`) that renders a route and, on a
 ##     render/build failure, serves a full-page browser ERROR OVERLAY
@@ -35,6 +37,7 @@ import ./core/routes
 import ./core/llms_txt
 import ./core/base_path
 import ./ssr
+import ./bounded_http
 
 const bundledDefaultStylesheet = staticRead("../assets/style.css")
   ## The framework's own canonical stylesheet -- the SAME single source
@@ -621,7 +624,12 @@ proc serve*(server: DevServer; port = 8000; pollIntervalMs = 250;
   ## silently expose unauthenticated docs on the LAN/tailnet. Pass `0.0.0.0`
   ## (e.g. via the consumer's `AH_DEV_HOST`/host arg) to reach it from other
   ## devices on a trusted private network.
-  var http = newAsyncHttpServer()
+  ##
+  ## Requests are read by `bounded_http`, not `asynchttpserver`'s own reader:
+  ## a `Transfer-Encoding` body is refused (`411`) before any of it is read,
+  ## and a `Content-Length` body is bounded, so one request cannot make the
+  ## server allocate an arbitrary amount of memory.
+  var http = newBoundedHttpServer()
   http.listen(Port(port), host)
   info "dev_server_listening", host = host, port = port,
     contentDir = server.contentDir

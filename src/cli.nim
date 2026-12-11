@@ -27,6 +27,7 @@ import ./core/config
 import ./core/build_target
 import ./build_site
 import ./dev_server
+import ./bounded_http
 
 # ---------------------------------------------------------------------------
 # CliIo — the output sink. Tests capture into the buffers; the binary binds
@@ -413,8 +414,11 @@ proc staticPathFor(outDir, urlPath: string): string =
 proc serveStatic(outDir: string; port: int) {.async.} =
   ## Serves the static `outDir` over HTTP until cancelled. Kept tiny and
   ## dependency-free (no file watcher, no WS) — that is exactly the
-  ## dev/serve distinction the CLI draws.
-  var http = newAsyncHttpServer()
+  ## dev/serve distinction the CLI draws. Requests are read by
+  ## `bounded_http`, which refuses a `Transfer-Encoding` body (`411`) before
+  ## reading it; the preview takes no request body at all (`maxBody = 0`), so
+  ## a `Content-Length` body is answered `413`.
+  var http = newBoundedHttpServer(maxBody = 0)
   http.listen(Port(port))
   while true:
     if http.shouldAcceptRequest():
