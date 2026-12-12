@@ -66,3 +66,16 @@ doAssert env["PORT"] == "9000"
 `build --target=nginx` switches the build from the static SSG to the
 [nginx SSR module](./deployment.md); everything else is the same layered
 config.
+
+## Serving the built site
+
+`serve` builds the site, then serves the output directory over HTTP. It
+listens on `127.0.0.1` only. `--host=ADDR` (for example `--host=0.0.0.0`)
+makes it reachable from other machines, and the CLI says so when it starts.
+`--host` is read from the command line only, never from `.env`, so a `.env`
+that ships with a site cannot widen it; `dev` follows the same rule.
+
+Every response comes from inside the output directory. A request path with
+`.` or `..` segments, an encoded separator (`%2f`, `%5c`), a NUL byte, or
+malformed or double percent-encoding is answered with a 404, and so is a file
+whose symlinks lead out of the output directory.

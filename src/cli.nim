@@ -22,7 +22,7 @@ when defined(js):
   {.error: "cli.nim is a C-target entry point (it drives the SSG and the dev server); it has no meaning on the JS/SPA target".}
 
 import std/[os, strutils, tables, terminal, asyncdispatch, asynchttpserver,
-            osproc]
+            nativesockets, osproc]
 import ./core/config
 import ./core/build_target
 import ./build_site
@@ -80,9 +80,15 @@ type
     outDir*: string
     publicDir*: string
     port*: int
+    host*: string                 ## `dev`/`serve` bind address (see `defaultServeHost`)
     target*: BuildTarget          ## `build --target=` (default: static SSG)
     targetRaw*: string            ## the raw `--target` value, for a precise error
     nginxOut*: string             ## `--nginx-out=` artifact path for `--target=nginx`
+
+const defaultServeHost* = "127.0.0.1"
+  ## `dev` and `serve` listen on loopback only. Only an explicit `--host` on
+  ## the command line moves them to another address: a `.env` (which `init`
+  ## scaffolds and a site repository may ship) never does.
 
 const booleanFlags* = ["no-color", "help", "h"]
   ## Flags that never take a value, so a following positional is NEVER
@@ -161,6 +167,7 @@ proc resolveConfig*(base: DocsConfig; env, flags: Table[string, string]):
   result.outDir = "public"
   result.publicDir = ""
   result.port = 8000
+  result.host = defaultServeHost
   result.target = btStatic
   result.nginxOut = defaultNginxArtifact
 
@@ -181,6 +188,12 @@ proc resolveConfig*(base: DocsConfig; env, flags: Table[string, string]):
   if portStr.len > 0:
     try: result.port = parseInt(portStr)
     except ValueError: discard
+
+  # Flags only (see `defaultServeHost`). A bare `--host` with no address
+  # parses as "true" and keeps the loopback default.
+  let hostFlag = flags.getOrDefault("host", "")
+  if hostFlag.len > 0 and hostFlag != "true":
+    result.host = hostFlag
 
   result.targetRaw = firstOf(flags, env, "target", "TARGET")
   # An unknown target is a config error `cmdBuild` surfaces at dispatch;
@@ -222,6 +235,8 @@ Options (override .env, which overrides built-in defaults):
   --target=NAME          Build target: static | nginx  (default: static)
   --nginx-out=PATH       nginx module .so path         (default: ngx_isonim_docs.so)
   --port=N               Dev/serve HTTP port           (default: 8000)
+  --host=ADDR            Dev/serve bind address        (default: 127.0.0.1;
+                         command line only, never read from .env)
   --site-title=STR       Site title
   --site-description=STR Site description
   --base-url=URL         Absolute base URL for SEO/sitemap
@@ -335,6 +350,19 @@ proc cmdBuild(io: var CliIo; rc: ResolvedConfig): int =
     io.emitOut io.paint("Built " & $n & " page(s) into " & rc.outDir, fgGreen)
     0
 
+proc listenUrl(rc: ResolvedConfig): string =
+  ## The address `dev`/`serve` listen on, as reported at startup.
+  let host = if ':' in rc.host: "[" & rc.host & "]" else: rc.host
+  "http://" & host & ":" & $rc.port
+
+proc noteWideBind(io: var CliIo; rc: ResolvedConfig) =
+  ## Says so when `--host` puts the server within reach of other machines.
+  let loopback = rc.host == "localhost" or rc.host == "::1" or
+                 rc.host.startsWith("127.")
+  if not loopback:
+    io.emitErr io.paint("warning: listening on " & rc.host &
+      " -- reachable from other machines, not only this one", fgYellow)
+
 proc cmdDev(io: var CliIo; rc: ResolvedConfig): int =
   ## Live-reloading dev server. Startup is reported through `io`; the
   ## blocking `serve` loop only runs from the real binary (the return path
@@ -343,8 +371,9 @@ proc cmdDev(io: var CliIo; rc: ResolvedConfig): int =
     io.emitErr io.paint("error: content dir not found: " & rc.contentDir, fgRed)
     return 1
   io.emitOut io.paint("isonim-docs dev server", ansiBold) &
-    " on " & io.paint("http://localhost:" & $rc.port, fgCyan) &
+    " on " & io.paint(listenUrl(rc), fgCyan) &
     " (watching " & rc.contentDir & ")"
+  io.noteWideBind(rc)
   0
 
 proc cmdServe(io: var CliIo; rc: ResolvedConfig): int =
@@ -354,7 +383,8 @@ proc cmdServe(io: var CliIo; rc: ResolvedConfig): int =
   let bc = cmdBuild(io, rc)
   if bc != 0: return bc
   io.emitOut io.paint("Serving " & rc.outDir, ansiBold) &
-    " on " & io.paint("http://localhost:" & $rc.port, fgCyan)
+    " on " & io.paint(listenUrl(rc), fgCyan)
+  io.noteWideBind(rc)
   0
 
 # ---------------------------------------------------------------------------
@@ -402,30 +432,118 @@ proc runCli*(io: var CliIo; args: seq[string];
 # of the already-built `outDir`, no live-reload injection or watcher, unlike
 # `dev`). Serves clean-URL routes the way `build_site.outputPathFor` emits
 # them: "/" -> index.html, "/guide/x" -> guide/x/index.html.
+#
+# Every answer comes from inside `outDir`. The request path is split on `/`
+# and each segment is percent-decoded exactly once; the request is refused
+# when a segment is malformed (`%`, `%2`, `%zz`), is `.` or `..`, holds a
+# separator or NUL once decoded (`%2f`, `%5c`, `%00`), or still holds a
+# `%XX` sequence after that one decode (double encoding: `%252e%252e`).
+# What is left is joined under `outDir` and canonicalised with symlinks
+# resolved, and is served only when the result still lies under the
+# canonical `outDir`, so a symlink in the output that points elsewhere is
+# not followed out of it.
 # ---------------------------------------------------------------------------
 
-proc staticPathFor(outDir, urlPath: string): string =
-  let trimmed = urlPath.strip(chars = {'/'})
-  if trimmed.len == 0: outDir / "index.html"
-  elif trimmed.contains('.'): outDir / trimmed          # a real asset file
-  else: outDir / trimmed / "index.html"
+type
+  ServeLookupKind* = enum
+    slFound    ## a regular file inside the output directory
+    slMissing  ## a well-formed path with nothing to serve
+    slRefused  ## malformed, or it leads out of the output directory
 
-proc serveStatic(outDir: string; port: int) {.async.} =
+  ServeLookup* = object
+    kind*: ServeLookupKind
+    path*: string  ## the canonical file to answer with (`slFound` only)
+
+proc decodeSegmentOnce(raw: string; decoded: var string): bool =
+  ## Percent-decodes one path segment exactly once. False on a malformed
+  ## `%XX` sequence. `+` stays a literal `+` (it means a space only in queries).
+  decoded = newStringOfCap(raw.len)
+  var i = 0
+  while i < raw.len:
+    if raw[i] == '%':
+      if i + 2 >= raw.len or raw[i + 1] notin HexDigits or
+         raw[i + 2] notin HexDigits:
+        return false
+      decoded.add char(parseHexInt(raw[i + 1 .. i + 2]))
+      i += 3
+    else:
+      decoded.add raw[i]
+      inc i
+  true
+
+proc stillPercentEncoded(s: string): bool =
+  ## True when `s` still holds a `%XX` sequence -- what a single decode leaves
+  ## of a double-encoded segment.
+  for i in 0 ..< s.len - 2:
+    if s[i] == '%' and s[i + 1] in HexDigits and s[i + 2] in HexDigits:
+      return true
+  false
+
+proc isBelow(path, dir: string): bool =
+  ## True when canonical `path` lies strictly below canonical directory `dir`.
+  let prefix = if dir.endsWith(DirSep): dir else: dir & DirSep
+  path.len > prefix.len and path.startsWith(prefix)
+
+proc resolveServePath*(outDir, urlPath: string): ServeLookup =
+  ## The file `serve` answers a request for `urlPath` with, under the rules
+  ## in the section comment above: `slFound` only for a regular file whose
+  ## canonical path lies inside the canonical `outDir`.
+  var segments: seq[string]
+  for raw in urlPath.split('/'):
+    if raw.len == 0: continue
+    var seg: string
+    if not decodeSegmentOnce(raw, seg) or seg == "." or seg == ".." or
+       seg.contains({'/', '\\', '\0'}) or stillPercentEncoded(seg):
+      return ServeLookup(kind: slRefused)
+    segments.add seg
+  let rel = segments.join("/")
+  if rel.isAbsolute:                    # e.g. a drive-qualified path on Windows
+    return ServeLookup(kind: slRefused)
+  var root, real: string
+  try: root = expandFilename(outDir)
+  except OSError: return ServeLookup(kind: slMissing)
+  let candidate =
+    if rel.len == 0: root / "index.html"
+    elif rel.contains('.'): root / rel                  # a real asset file
+    else: root / rel / "index.html"
+  if not fileExists(candidate):
+    return ServeLookup(kind: slMissing)
+  try: real = expandFilename(candidate)
+  except OSError: return ServeLookup(kind: slMissing)
+  if not real.isBelow(root):
+    return ServeLookup(kind: slRefused)
+  ServeLookup(kind: slFound, path: real)
+
+proc listenStatic*(port: int; host = defaultServeHost): AsyncHttpServer =
+  ## Opens the `serve` listener on `host:port` (port 0 picks a free port).
+  ## Loopback unless the caller passes another address (`--host`).
+  result = newAsyncHttpServer()
+  result.listen(Port(port), host,
+                domain = if ':' in host: AF_INET6 else: AF_INET)
+
+proc serveStatic*(outDir: string; port: int;
+                  host = defaultServeHost) {.async.} =
   ## Serves the static `outDir` over HTTP until cancelled. Kept tiny and
   ## dependency-free (no file watcher, no WS) — that is exactly the
-  ## dev/serve distinction the CLI draws.
-  var http = newAsyncHttpServer()
-  http.listen(Port(port))
+  ## dev/serve distinction the CLI draws. Every request goes through
+  ## `resolveServePath`; anything but `slFound` is a plain 404.
+  let http = listenStatic(port, host)
   while true:
     if http.shouldAcceptRequest():
       await http.acceptRequest(proc(req: Request) {.async, gcsafe.} =
-        let f = staticPathFor(outDir, req.url.path)
-        if fileExists(f):
+        let hit = resolveServePath(outDir, req.url.path)
+        var body = ""
+        var found = hit.kind == slFound
+        if found:
+          try: body = readFile(hit.path)
+          except IOError: found = false   # gone or unreadable since the lookup
+        if found:
+          let f = hit.path
           let ct = if f.endsWith(".css"): "text/css"
                    elif f.endsWith(".js"): "application/javascript"
                    elif f.endsWith(".json"): "application/json"
                    else: "text/html; charset=utf-8"
-          await req.respond(Http200, readFile(f),
+          await req.respond(Http200, body,
             newHttpHeaders({"Content-Type": ct}))
         else:
           await req.respond(Http404, "404 Not Found",
@@ -454,8 +572,8 @@ when isMainModule:
     case parsed.subcommand
     of "dev":
       let ds = newDevServer(rc.contentDir, rc.cfg)
-      waitFor serve(ds, rc.port)
+      waitFor serve(ds, rc.port, host = rc.host)
     of "serve":
-      waitFor serveStatic(rc.outDir, rc.port)
+      waitFor serveStatic(rc.outDir, rc.port, rc.host)
     else: discard
   quit(code)
