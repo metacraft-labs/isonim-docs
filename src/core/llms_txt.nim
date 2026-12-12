@@ -8,11 +8,17 @@
 when defined(js):
   {.error: "llms_txt.nim is a C-target SSG/dev-server helper".}
 
-import std/[strutils, tables]
+import std/[os, strutils, tables]
 import ./config
 import ./routes
 import ./content
 import ./base_path
+import ./clispec_ingest
+import ./cli_reference_vm
+import ./rpc_ingest
+import ./rpc_reference_vm
+import ./openapi
+import ./symbol_ingest
 import isonim/static/urls
 
 proc humanizeSection(sec: string): string =
@@ -93,20 +99,118 @@ proc stripGeneratedCommentLines(md: string): string =
     outLines.add line
   outLines.join("\n").strip()
 
+proc renderCliMarkdown(raw: string; fallbackTitle: string): string =
+  let ingest = ingestCliSpec(raw)
+  let vm = newCliReferenceVM(ingest)
+  let title = if ingest.spec.program.len > 0: ingest.spec.program & " CLI Reference" else: fallbackTitle
+  var lines: seq[string] = @["# " & title, ""]
+  if ingest.spec.summary.len > 0:
+    lines.add ingest.spec.summary
+    lines.add ""
+  for cmd in vm.visibleCommands.val:
+    lines.add "## `" & cmd.fullCommand & "`"
+    if cmd.help.len > 0:
+      lines.add ""
+      lines.add cmd.help
+    let syn = liveSynopsisFor(vm, cmd.anchorId)
+    lines.add ""
+    lines.add "```sh\n" & syn.commandText & "\n```"
+    for grp in cmd.localFlagGroups & cmd.inheritedFlagGroups:
+      lines.add ""
+      lines.add "### " & grp.title
+      for item in grp.params:
+        lines.add "- `" & item.spec.spellings.join(", ") & "`: " & item.spec.help
+    if cmd.exitCodeMatrix.len > 0:
+      lines.add ""
+      lines.add "### Exit Codes"
+      for ex in cmd.exitCodeMatrix:
+        lines.add "- `" & $ex.code & "` (`" & ex.name & "`): " & ex.meaning
+    lines.add ""
+  lines.join("\n")
+
+proc renderRpcMarkdown(raw, contentPath, fallbackTitle: string): string =
+  let ingest = ingestRpcSpec(raw, contentPath)
+  let title = if ingest.spec.title.len > 0: ingest.spec.title else: fallbackTitle
+  var lines: seq[string] = @["# " & title, ""]
+  if ingest.spec.description.len > 0:
+    lines.add ingest.spec.description
+    lines.add ""
+  for e in ingest.spec.entries:
+    lines.add "## `" & e.name & "` (" & e.namespace & ")"
+    if e.summary.len > 0:
+      lines.add ""
+      lines.add e.summary
+    if e.inputSchema != nil and e.inputSchema.properties.len > 0:
+      lines.add ""
+      lines.add "### Parameters"
+      for p in e.inputSchema.properties:
+        lines.add "- `" & p.name & "` (" & schemaKindLabel(p.schema) & "): " & p.description
+    lines.add ""
+  lines.join("\n")
+
+proc renderApiMarkdown(raw, contentPath, fallbackTitle: string): string =
+  let ingest = ingestOpenApi(raw, contentPath)
+  let title = if ingest.spec.title.len > 0: ingest.spec.title else: fallbackTitle
+  var lines: seq[string] = @["# " & title, ""]
+  if ingest.spec.description.len > 0:
+    lines.add ingest.spec.description
+    lines.add ""
+  for op in ingest.spec.operations:
+    lines.add "## `" & op.httpMethod.toUpperAscii() & " " & op.path & "`"
+    if op.summary.len > 0:
+      lines.add ""
+      lines.add op.summary
+    if op.parameters.len > 0:
+      lines.add ""
+      lines.add "### Parameters"
+      for p in op.parameters:
+        lines.add "- `" & p.name & "` (" & p.location & "): " & p.description
+    lines.add ""
+  lines.join("\n")
+
+proc renderSymbolMarkdown(raw, contentPath, fallbackTitle: string): string =
+  let ingest = ingestSymbolArtifact(raw, contentPath)
+  let title = if ingest.module.name.len > 0: ingest.module.name else: fallbackTitle
+  var lines: seq[string] = @["# " & title, ""]
+  if ingest.module.moduleDocMd.len > 0:
+    lines.add ingest.module.moduleDocMd
+    lines.add ""
+  for s in ingest.module.symbols:
+    lines.add "## `" & s.displayName & "`"
+    lines.add ""
+    lines.add "```" & langFence(s.lang) & "\n" & s.signature & "\n```"
+    if s.docstringMd.len > 0:
+      lines.add ""
+      lines.add s.docstringMd
+    lines.add ""
+  lines.join("\n")
+
 proc renderPageMarkdown*(contentDir: string; entry: RouteEntry): string =
   ## Returns the clean, front-matter-stripped Markdown body for `entry` so an
-  ## agent fetching `<route>.md` receives only topic content.
+  ## agent fetching `<route>.md` receives only topic content. Dispatches on
+  ## `PageKind` so CLI / RPC / REST / Library reference routes emit clean
+  ## structured Markdown instead of raw JSON/YAML/source blobs.
   if entry.meta.contentPath.len == 0:
     return ""
-  let ce = loadContentEntry(contentDir, entry.meta.contentPath)
-  let body = stripGeneratedCommentLines(ce.page.body)
-  let title = if ce.front.title.len > 0: ce.front.title
-              elif entry.meta.title.len > 0: entry.meta.title
-              else: ""
-  if title.len > 0 and not body.startsWith("# "):
-    "# " & title & "\n\n" & body & "\n"
+  case entry.pageKind
+  of pkCliReference:
+    return renderCliMarkdown(readFile(contentDir / entry.meta.contentPath), entry.meta.title)
+  of pkRpcReference:
+    return renderRpcMarkdown(readFile(contentDir / entry.meta.contentPath), entry.meta.contentPath, entry.meta.title)
+  of pkApiReference:
+    return renderApiMarkdown(readFile(contentDir / entry.meta.contentPath), entry.meta.contentPath, entry.meta.title)
+  of pkSymbolReference:
+    return renderSymbolMarkdown(readFile(contentDir / entry.meta.contentPath), entry.meta.contentPath, entry.meta.title)
   else:
-    body & "\n"
+    let ce = loadContentEntry(contentDir, entry.meta.contentPath)
+    let body = stripGeneratedCommentLines(ce.page.body)
+    let title = if ce.front.title.len > 0: ce.front.title
+                elif entry.meta.title.len > 0: entry.meta.title
+                else: ""
+    if title.len > 0 and not body.startsWith("# "):
+      "# " & title & "\n\n" & body & "\n"
+    else:
+      body & "\n"
 
 proc orderedSections(found: seq[string]; configured: seq[string]): seq[string] =
   var seen: Table[string, bool]
@@ -180,6 +284,15 @@ proc renderLlmsFullTxt*(cfg: DocsConfig; contentDir: string; manifest: RouteMani
 
   for entry in manifest.entries:
     if entry.pageKind == pkRedirect or entry.status != rsOk or entry.meta.contentPath.len == 0:
+      continue
+    if entry.pageKind in {pkCliReference, pkRpcReference, pkApiReference, pkSymbolReference}:
+      let url = canonicalPageUrl(cfg.baseUrl, routeUrl(entry.canonicalPath))
+      lines.add "---"
+      lines.add ""
+      lines.add "URL: " & url
+      lines.add ""
+      lines.add renderPageMarkdown(contentDir, entry).strip()
+      lines.add ""
       continue
     let ce = loadContentEntry(contentDir, entry.meta.contentPath)
     let title = if ce.front.title.len > 0: ce.front.title

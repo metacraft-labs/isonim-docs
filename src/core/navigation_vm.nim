@@ -369,6 +369,15 @@ proc buildNavPages*(manifest: RouteManifest;
   ## deliverable 2's job, not this one's.
   var pages: seq[NavPage] = @[]
   for entry in manifest.entries:
+    if entry.pageKind in {pkApiReference, pkSymbolReference, pkCliReference, pkRpcReference}:
+      let slug = entry.canonicalPath.strip(chars = {'/'})
+      let title =
+        if entry.meta.title.len > 0: entry.meta.title
+        elif slug.len > 0: humanizeKey(slug)
+        else: "Reference"
+      pages.add NavPage(routePath: entry.canonicalPath, title: title,
+                        section: "", order: 10, slug: slug)
+      continue
     try:
       let ce = loadEntry(entry.meta.contentPath)
       ## A `hidden: true` page stays fully routed/rendered (it is still a real

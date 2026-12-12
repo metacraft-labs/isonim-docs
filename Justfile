@@ -53,9 +53,15 @@ docs-test-c:
     {{rq}} nim c -r tests/docs/test_markdown_renderroute.nim
     {{rq}} nim c -r tests/docs/test_image_viewer.nim
     {{rq}} nim c -r tests/docs/test_openapi_ingest.nim
+    {{rq}} nim c -r tests/docs/test_api_reference_v2.nim
     {{rq}} nim c -r tests/docs/test_api_reference_renderroute.nim
     {{rq}} nim c -r tests/docs/test_nimdoc_parse.nim
+    {{rq}} nim c -r tests/docs/test_symbol_reference_v2.nim
     {{rq}} nim c -r tests/docs/test_symbol_reference_renderroute.nim
+    {{rq}} nim c -r tests/docs/test_cli_reference_vm.nim
+    {{rq}} nim c -r tests/docs/test_rpc_reference_vm.nim
+    {{rq}} nim c -r tests/docs/test_metacraft_theme.nim
+    {{rq}} nim c -r tests/docs/test_reference_pages_renderroute.nim
     {{rq}} nim c -r tests/docs/test_content_loader.nim
     {{rq}} nim c -r tests/docs/test_manifest_from_content.nim
     {{rq}} nim c -r tests/docs/test_manifest_from_content_renderroute.nim
@@ -159,7 +165,12 @@ docs-test-js: tailwind-bootstrap
     {{rq}} nim js -r tests/docs/test_markdown_browser_mount.nim
     {{rq}} nim js -r tests/docs/test_image_viewer.nim
     {{rq}} nim js -r tests/docs/test_openapi_ingest.nim
+    {{rq}} nim js -r tests/docs/test_api_reference_v2.nim
     {{rq}} nim js -r tests/docs/test_nimdoc_parse.nim
+    {{rq}} nim js -r tests/docs/test_symbol_reference_v2.nim
+    {{rq}} nim js -r tests/docs/test_cli_reference_vm.nim
+    {{rq}} nim js -r tests/docs/test_rpc_reference_vm.nim
+    {{rq}} nim js -r tests/docs/test_metacraft_theme.nim
     {{rq}} nim js -r tests/docs/test_code_copy_browser_mount.nim
     {{rq}} nim js -r tests/docs/test_navigation_vm.nim
     {{rq}} nim js -r tests/docs/test_navigation_mock.nim

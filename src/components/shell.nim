@@ -97,8 +97,10 @@ const
   # logo at the top and a centered card, no sidebar/header-nav/TOC/footer
   # (WebFlow `.section-fullpage` + `.nav-secondary` + `.container-center`).
   frameMinimalClass* = "docs-frame--minimal" ## added ALONGSIDE `frameClass`.
+  frameReferenceClass* = "docs-frame--reference" ## full-bleed reference breakout (`lkReference`).
   minimalNavClass* = "docs-minimal-nav"       ## the logo-only top bar.
   mainMinimalClass* = "docs-main--minimal"    ## added ALONGSIDE `mainClass`.
+  mainReferenceClass* = "docs-main--reference" ## added ALONGSIDE `mainClass` for `lkReference`.
   minimalCardClass* = "docs-minimal-card"     ## the centered auth card.
   # metacraft-theme-parity M1 chrome classes (all default-off; see `DocsChrome`).
   headerNavClass* = "docs-header-nav"        ## Gap B: header nav-button group (WebFlow `.ct-nav-links`).
@@ -121,7 +123,19 @@ proc hostLinkMarker*(hostLinks: bool): string =
   ## page is byte-for-byte unchanged.
   if hostLinks: " " & hostLinkAttr else: ""
 
-proc renderHeaderNavHtml(links: seq[tuple[label, href: string]]; hostLinks = false): string =
+proc normHeaderPath(p: string): string =
+  if p.len == 0: return ""
+  var s = p
+  while s.len > 1 and s[^1] == '/':
+    s.setLen(s.len - 1)
+  s
+
+proc isActiveHeaderLink(href, activeRoute: string): bool =
+  if activeRoute.len == 0 or href.len == 0: return false
+  normHeaderPath(href) == normHeaderPath(activeRoute)
+
+proc renderHeaderNavHtml(links: seq[tuple[label, href: string]]; hostLinks = false;
+                         activeRoute = ""): string =
   ## metacraft-theme-parity M1 (Gap B): the OPTIONAL header nav-button group.
   ## Empty `links` (the framework default) -> "" (nothing emitted), so the
   ## header is byte-for-byte the pre-M1 markup. With `hostLinks` (a mounted
@@ -129,8 +143,9 @@ proc renderHeaderNavHtml(links: seq[tuple[label, href: string]]; hostLinks = fal
   if links.len == 0: return ""
   result = "<nav class=\"" & headerNavClass & "\">"
   for link in links:
+    let cur = if isActiveHeaderLink(link.href, activeRoute): " aria-current=\"page\"" else: ""
     result.add "<a class=\"" & headerNavBtnClass & "\" href=\"" & escapeAttr(link.href) &
-      "\"" & hostLinkMarker(hostLinks) & ">" & escapeHtml(link.label) & "</a>"
+      "\"" & hostLinkMarker(hostLinks) & cur & ">" & escapeHtml(link.label) & "</a>"
   result.add "</nav>"
 
 proc renderDocsHeaderHtml*(pageTitle: string; search: SearchViewModel;
@@ -178,7 +193,7 @@ proc renderDocsHeaderHtml*(pageTitle: string; search: SearchViewModel;
     logoHtml &
     titleHtml &
     renderSearchBoxHtml(search) &
-    renderHeaderNavHtml(chrome.headerLinks, chrome.hostLinks) &
+    renderHeaderNavHtml(chrome.headerLinks, chrome.hostLinks, chrome.activeRoute) &
     toggleHtml &
   "</header>"
 
@@ -326,6 +341,8 @@ proc renderDocsHeader*[R, E](r: R; pageTitle: string; search: SearchViewModel;
       r.setAttribute(a, "class", headerNavBtnClass)
       r.setAttribute(a, "href", link.href)
       markHostLink(r, a, chrome.hostLinks)
+      if isActiveHeaderLink(link.href, chrome.activeRoute):
+        r.setAttribute(a, "aria-current", "page")
       r.appendChild(a, r.createTextNode(link.label))
       r.appendChild(nav, a)
     r.appendChild(header, nav)

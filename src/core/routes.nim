@@ -54,9 +54,15 @@ type
                ## the sibling tutorials of the same series. Like the other
                ## specialised kinds, added at the END of the enum so every
                ## existing entry keeps its ordinal.
+    pkCliReference ## SOTA CLI reference page (`clispec-help/1`, `clap`, `cli-ref/1`).
+                   ## Added at the END of the enum to preserve existing ordinals.
+    pkRpcReference ## SOTA JSON-RPC 2.0 / MCP / DAP / OpenRPC 1.3 reference page.
+                   ## Added at the END of the enum to preserve existing ordinals.
 
   LayoutKind* = enum
     lkDefault
+    lkReference ## Full-bleed reference frame breakout (`.docs-frame--reference`):
+                ## keeps the sticky header and drops the prose sidebar/TOC & 50rem cap.
 
   RouteStatus* = enum
     rsOk

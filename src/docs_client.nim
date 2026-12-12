@@ -252,20 +252,21 @@ proc wireThemeToggleById*(r: WebRenderer) =
   let docEl = documentElement(document)
   var vm = newThemeViewModel($localStorageGetItem(cstring(themeStorageKey)), prefersDarkColorScheme())
 
-  proc applyTheme() =
+  proc applyTheme(persist: bool) =
     let themeStr = themeToString(vm.theme)
     let otherStr = themeToString(otherTheme(vm.theme))
     if not elemIsNil(docEl):
       setAttribute(docEl, cstring(themeAttrName), cstring(themeStr))
-    localStorageSetItem(cstring(themeStorageKey), cstring(themeStr))
+    if persist:
+      localStorageSetItem(cstring(themeStorageKey), cstring(themeStr))
     setAttribute(btn, "data-theme", cstring(themeStr))
     setAttribute(btn, "aria-pressed", cstring(if vm.theme == thDark: "true" else: "false"))
     setAttribute(btn, "aria-label", cstring("Switch to " & otherStr & " theme"))
 
-  applyTheme()
+  applyTheme(persist = false)
   proc onClick(ev: Event) =
     vm = toggle(vm)
-    applyTheme()
+    applyTheme(persist = true)
   r.addEventListener(btn, "click", onClick)
 
 # --- 6. Live search (#docs-search-input + `/` and Cmd/Ctrl+K shortcut) ----
@@ -277,13 +278,18 @@ proc wireGlobalSearchShortcut(inputEl: Element) {.importcpp: """
     document.addEventListener('keydown', function(ev) {
       var k = ev.key || '';
       var active = document.activeElement;
-      var inField = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable);
+      var inField = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable);
       if ((k === 'k' || k === 'K') && (ev.metaKey || ev.ctrlKey)) {
         if (ev.preventDefault) ev.preventDefault();
         if (inp && inp.focus) inp.focus();
       } else if (k === '/' && !inField && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
         if (ev.preventDefault) ev.preventDefault();
-        if (inp && inp.focus) inp.focus();
+        var refSearch = document.querySelector && document.querySelector('.docs-ref-search');
+        if (refSearch && refSearch.focus) {
+          refSearch.focus();
+        } else if (inp && inp.focus) {
+          inp.focus();
+        }
       }
     });
   } catch (e) {}
@@ -343,16 +349,64 @@ proc wireSearchById*(r: WebRenderer; index: SearchIndex;
   r.addEventListener(inputEl, "keydown", onKeydown)
   wireGlobalSearchShortcut(inputEl)
 
+# --- 7. Reference page progressive enhancement (CLI / RPC / REST / Symbol) -
+
+proc wireReferenceInteractivityJs() {.importcpp: """
+(function(){
+  try {
+    if (typeof document === 'undefined') return;
+    // Live filter for .docs-ref-search across CLI / RPC / REST / Symbol sections
+    var searchInputs = document.querySelectorAll('.docs-ref-search');
+    searchInputs.forEach(function(inp){
+      inp.addEventListener('input', function(){
+        var q = (inp.value || '').trim().toLowerCase();
+        var root = inp.closest('.docs-ref-layout') || document;
+        var sections = root.querySelectorAll('.docs-cli-command, .docs-rpc-entry, .docs-api-operation, .docs-sym-entry');
+        sections.forEach(function(sec){
+          if (!q) { sec.hidden = false; return; }
+          var txt = (sec.textContent || '').toLowerCase();
+          sec.hidden = txt.indexOf(q) < 0;
+        });
+      });
+    });
+    // Copy buttons in reference cards & CLI synopsis bars
+    document.querySelectorAll('.docs-ref-btn-copy').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var card = btn.closest('.docs-cli-synopsis, .docs-ref-code-card');
+        var codeEl = card && card.querySelector('pre code');
+        if (codeEl && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(codeEl.textContent || '').catch(function(){});
+        }
+        var prev = btn.textContent;
+        btn.textContent = 'Copied!';
+        btn.setAttribute('data-copied', 'true');
+        setTimeout(function(){
+          btn.textContent = prev === 'Copied!' ? 'Copy' : prev;
+          btn.setAttribute('data-copied', 'false');
+        }, 1500);
+      });
+    });
+    // Segmented tabs visual selection for reference switchers
+    document.querySelectorAll('.docs-ref-segmented [role="tab"]').forEach(function(tab){
+      tab.addEventListener('click', function(){
+        var list = tab.closest('[role="tablist"]');
+        if (!list) return;
+        list.querySelectorAll('[role="tab"]').forEach(function(t){
+          var active = t === tab;
+          t.setAttribute('aria-selected', active ? 'true' : 'false');
+          t.setAttribute('tabindex', active ? '0' : '-1');
+        });
+      });
+    });
+  } catch (e) {}
+})()""".}
+
 # --- All-in-one entry point for static MPA docs sites ----------------------
 
 proc mountStaticDocsClient*(index: SearchIndex = SearchIndex();
                             sectionLabels = initTable[string, string]()) =
   ## Wires search, theme toggle, sidebar collapse, mobile nav drawer,
-  ## `:::tabs`, and `Copy code` onto `document.body`. This client has no
-  ## `DocsConfig`, so a site with `DocsConfig.sectionLabels` passes the same
-  ## map here to label its search result badges as its sidebar is labelled.
-  ## The base path it needs comes from the page itself, which a build under
-  ## `DocsConfig.basePath` marks with it (`base_path.basePathAttr`).
+  ## `:::tabs`, `Copy code`, and reference-page interactivity onto `document.body`.
   let r = WebRenderer()
   let bodyEl = documentBody(document)
   if elemIsNil(bodyEl): return
@@ -363,3 +417,4 @@ proc mountStaticDocsClient*(index: SearchIndex = SearchIndex();
   wireNavDrawer(r, root)
   wireTabsInteractivity(r, root)
   wireCodeCopyInteractivity(r, root)
+  wireReferenceInteractivityJs()

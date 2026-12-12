@@ -88,3 +88,46 @@ proc renderSymbolReferencePageHtml*(pageTitle: string; vm: SymbolReferenceViewMo
     renderDocsFooterHtml(footerHtml) &
     renderSearchOverlayHtml(SearchViewModel(), search = serverSearch) &
   "</div>"
+
+# --- Full-bleed `lkReference` reactive `SymbolReferenceVM` page frame -----
+
+proc renderSymbolReferencePage*[R, E](r: R; pageTitle: string; vm: SymbolReferenceVM;
+                                       search: SearchViewModel = SearchViewModel();
+                                       theme: ThemeViewModel = ThemeViewModel();
+                                       serverSearch: ServerSearchConfig = defaultServerSearchConfig();
+                                       siteLogo = ""; logoHref = ""; footerHtml = "";
+                                       chrome = DocsChrome()): E =
+  let frame = r.createElement("div")
+  r.setAttribute(frame, "class", frameClass & " " & frameReferenceClass)
+  r.appendChild(frame, renderSkipLink[R, E](r))
+  r.appendChild(frame, renderDocsHeader[R, E](r, pageTitle, search, theme,
+    siteLogo, logoHref, chrome))
+
+  let mainEl = r.createElement("main")
+  r.setAttribute(mainEl, "id", regionId(prMain))
+  r.setAttribute(mainEl, "class", mainClass & " " & mainReferenceClass)
+  r.setAttribute(mainEl, "tabindex", "-1")
+  r.appendChild(mainEl, renderSymbolReference[R, E](r, vm))
+  r.appendChild(frame, mainEl)
+
+  r.appendChild(frame, renderDocsFooter[R, E](r, footerHtml))
+  r.appendChild(frame, renderSearchOverlay[R, E](r, SearchViewModel(),
+    search = serverSearch))
+  frame
+
+proc renderSymbolReferencePageHtml*(pageTitle: string; vm: SymbolReferenceVM;
+                                    search: SearchViewModel = SearchViewModel();
+                                    theme: ThemeViewModel = ThemeViewModel();
+                                    serverSearch: ServerSearchConfig = defaultServerSearchConfig();
+                                    siteLogo = ""; logoHref = ""; footerHtml = "";
+                                    chrome = DocsChrome()): string =
+  "<div class=\"" & frameClass & " " & frameReferenceClass & "\">" &
+    renderSkipLinkHtml() &
+    renderDocsHeaderHtml(pageTitle, search, theme, siteLogo, logoHref, chrome) &
+    "<main id=\"" & regionId(prMain) & "\" class=\"" & mainClass & " " & mainReferenceClass &
+      "\" tabindex=\"-1\">" &
+      renderSymbolReferenceHtml(vm) &
+    "</main>" &
+    renderDocsFooterHtml(footerHtml) &
+    renderSearchOverlayHtml(SearchViewModel(), search = serverSearch) &
+  "</div>"

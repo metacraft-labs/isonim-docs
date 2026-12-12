@@ -243,6 +243,9 @@ type
                      ## of `baseUrl`'s origin (`/llms.txt`), where the host
                      ## serves them, not under `basePath`. Set `basePath` to the
                      ## mount path and `baseUrl` to the mount's absolute URL.
+    enableApiTryIt*: bool
+                     ## Opt-in interactive REST Try-It execution UI (default
+                     ## `false` so static-only sites ship zero outbound-fetch UI).
 
 const
   defaultSearchEndpoint* = "/api/search"
@@ -296,6 +299,9 @@ type
       ## a mounted site (`marksHostLinks`): the renderers then mark those
       ## `<a>` elements with `base_path.hostLinkAttr`, so the base-path pass
       ## keeps their URLs. `false` (the default) emits no marker.
+    activeRoute*: string
+      ## Optional canonical path of the current page so header nav links that
+      ## match it carry `aria-current="page"`. Empty by default (byte-identical).
 
 proc marksHostLinks*(cfg: DocsConfig): bool =
   ## Whether the pages of `cfg` mark the host's links -- the logo link
@@ -316,7 +322,7 @@ proc withHostLinksMarked*(cfg: DocsConfig): DocsConfig =
   if marksHostLinks(cfg):
     result.footerHtml = markHostLinks(cfg.footerHtml)
 
-proc chromeOf*(cfg: DocsConfig): DocsChrome =
+proc chromeOf*(cfg: DocsConfig; activeRoute = ""): DocsChrome =
   ## Projects a `DocsConfig`'s M1 chrome hooks into the `DocsChrome` bundle the
   ## SSR renderers take. The framework-default `docsConfig()` leaves every one
   ## of these fields empty/false, so `chromeOf(docsConfig())` is a plain
@@ -330,6 +336,7 @@ proc chromeOf*(cfg: DocsConfig): DocsChrome =
     showLastUpdated: cfg.showLastUpdated,
     needHelp: cfg.needHelp,
     hostLinks: marksHostLinks(cfg),
+    activeRoute: activeRoute,
   )
 
 proc docsConfig*(): DocsConfig =

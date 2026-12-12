@@ -88,3 +88,46 @@ proc renderApiReferencePageHtml*(pageTitle: string; vm: ApiReferenceViewModel;
     renderDocsFooterHtml(footerHtml) &
     renderSearchOverlayHtml(SearchViewModel(), search = serverSearch) &
   "</div>"
+
+# --- Full-bleed `lkReference` reactive `ApiReferenceVM` page frame --------
+
+proc renderApiReferencePage*[R, E](r: R; pageTitle: string; vm: ApiReferenceVM;
+                                    search: SearchViewModel = SearchViewModel();
+                                    theme: ThemeViewModel = ThemeViewModel();
+                                    serverSearch: ServerSearchConfig = defaultServerSearchConfig();
+                                    siteLogo = ""; logoHref = ""; footerHtml = "";
+                                    chrome = DocsChrome()): E =
+  let frame = r.createElement("div")
+  r.setAttribute(frame, "class", frameClass & " " & frameReferenceClass)
+  r.appendChild(frame, renderSkipLink[R, E](r))
+  r.appendChild(frame, renderDocsHeader[R, E](r, pageTitle, search, theme,
+    siteLogo, logoHref, chrome))
+
+  let mainEl = r.createElement("main")
+  r.setAttribute(mainEl, "id", regionId(prMain))
+  r.setAttribute(mainEl, "class", mainClass & " " & mainReferenceClass)
+  r.setAttribute(mainEl, "tabindex", "-1")
+  r.appendChild(mainEl, renderApiReference[R, E](r, vm))
+  r.appendChild(frame, mainEl)
+
+  r.appendChild(frame, renderDocsFooter[R, E](r, footerHtml))
+  r.appendChild(frame, renderSearchOverlay[R, E](r, SearchViewModel(),
+    search = serverSearch))
+  frame
+
+proc renderApiReferencePageHtml*(pageTitle: string; vm: ApiReferenceVM;
+                                  search: SearchViewModel = SearchViewModel();
+                                  theme: ThemeViewModel = ThemeViewModel();
+                                  serverSearch: ServerSearchConfig = defaultServerSearchConfig();
+                                  siteLogo = ""; logoHref = ""; footerHtml = "";
+                                  chrome = DocsChrome()): string =
+  "<div class=\"" & frameClass & " " & frameReferenceClass & "\">" &
+    renderSkipLinkHtml() &
+    renderDocsHeaderHtml(pageTitle, search, theme, siteLogo, logoHref, chrome) &
+    "<main id=\"" & regionId(prMain) & "\" class=\"" & mainClass & " " & mainReferenceClass &
+      "\" tabindex=\"-1\">" &
+      renderApiReferenceHtml(vm) &
+    "</main>" &
+    renderDocsFooterHtml(footerHtml) &
+    renderSearchOverlayHtml(SearchViewModel(), search = serverSearch) &
+  "</div>"

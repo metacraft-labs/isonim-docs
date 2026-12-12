@@ -1,93 +1,59 @@
-## Docs token layer + token->CSS emitter.
+## Docs token layer + token->CSS emitter (M1 + Metacraft 10/10 DTCG upgrade).
 ##
-## The isonim-docs framework theme contract is a fixed set of ~30
-## `--docs-*` CSS custom properties (see `assets/style.css`'s `:root`
-## block). A *docs token layer* is the DATA that binds each of those
-## variables -- for both light and dark mode -- to EITHER a resolved
-## design-system token (by dotted key, resolved via `core/tokens`) OR a
-## docs-specific literal (a warm canvas hex, a blue accent, a font stack
-## the brand tokens don't carry). Per the project's divergence decision,
-## docs-specific literals are first-class and legitimate here.
-##
-## This binding is consumer-suppliable data, NOT baked into the framework:
-## the framework ships no docs token layer, so its default output is
-## unchanged. A consumer defines one (in Nim, or loaded from JSON) and
-## feeds the emitted CSS into its build.
-##
-## The emitter turns a docs token layer into the exact CSS shape the
-## framework already uses: a `:root{ --docs-*: ... }` light block, a
-## `[data-theme="dark"]` dark block, and a
-## `@media (prefers-color-scheme: dark) :root:not([data-theme="light"])`
-## dark block. Pure string work; identical on the C and JS targets.
+## Supports both light-primary (default `defaultMode = thLight`, byte-identical
+## to M1) and dark-primary (`defaultMode = thDark`), plus `[data-density]`
+## (`compact` | `comfortable` | `spacious`) spacing variable blocks from
+## `codetracer-design-system/space/space.json`.
+## Pure string work; identical on the C and JS targets.
 
 import std/[json, strutils]
 import isonim/theming/dtcg
+import ./theme_vm
 
 type
   BindingKind* = enum
-    ## How one `--docs-*` variable's value is produced.
     bkLiteral   ## a docs-specific literal (hex, font stack, shadow, ...)
     bkToken     ## a dotted design-system token key, resolved via a TokenSet
 
   Binding* = object
-    ## The light + dark source for one `--docs-*` variable. For a
-    ## `bkLiteral` binding, `light`/`dark` are the CSS values verbatim; for
-    ## a `bkToken` binding, they are dotted token keys resolved against the
-    ## `TokenSet` handed to the emitter.
     kind*: BindingKind
     light*: string
     dark*: string
 
+  DensityVar* = object
+    name*: string
+    compact*: string
+    comfortable*: string
+    spacious*: string
+
   DocsTokenLayer* = object
-    ## A whole docs token layer: an optional block of prelude CSS
-    ## (`@font-face` declarations for docs-specific self-hosted fonts) plus
-    ## the ordered list of `(--docs-var, binding)` pairs. Ordered so the
-    ## emitted CSS is deterministic and diff-stable.
     fontFaces*: string
     vars*: seq[tuple[name: string, binding: Binding]]
+    densityVars*: seq[DensityVar]
 
 proc literal*(light, dark: string): Binding =
-  ## A docs-specific literal binding (same or differing light/dark values).
   Binding(kind: bkLiteral, light: light, dark: dark)
 
 proc literal*(value: string): Binding =
-  ## A literal that is identical in light and dark (e.g. a font stack).
   Binding(kind: bkLiteral, light: value, dark: value)
 
 proc token*(lightKey, darkKey: string): Binding =
-  ## A binding to design-system token keys, one per mode, resolved by the
-  ## emitter against its `TokenSet`.
   Binding(kind: bkToken, light: lightKey, dark: darkKey)
 
 proc add*(layer: var DocsTokenLayer, name: string, binding: Binding) =
-  ## Appends one `--docs-*` binding, preserving insertion order.
   layer.vars.add (name, binding)
 
+proc addDensity*(layer: var DocsTokenLayer, name, compact, comfortable, spacious: string) =
+  layer.densityVars.add DensityVar(name: name, compact: compact,
+    comfortable: comfortable, spacious: spacious)
+
 proc parseBindingSide(node: JsonNode): string =
-  ## One side ("light"/"dark") of a JSON binding is either
-  ## `{"literal": "..."}` or `{"token": "dotted.key"}`.
   if node.hasKey("literal"): node["literal"].getStr
   elif node.hasKey("token"): node["token"].getStr
   else: raise newException(ValueError,
     "docs token layer: a binding side must have a 'literal' or 'token' key")
 
 proc loadDocsTokenLayer*(jsonText: string): DocsTokenLayer =
-  ## Loads a docs token layer from JSON so it can be consumer-supplied
-  ## data rather than Nim code. Shape:
-  ##
-  ## ```json
-  ## {
-  ##   "fontFaces": "@font-face{ ... }",
-  ##   "vars": {
-  ##     "--docs-bg":     { "light": {"literal":"#f0eeea"}, "dark": {"literal":"#161719"} },
-  ##     "--docs-fg":     { "light": {"token":"colors.ui.text.body"},
-  ##                        "dark":  {"token":"colors.ui.text.body-dark"} }
-  ##   }
-  ## }
-  ## ```
-  ##
-  ## `vars` is a JSON object; Nim's `std/json` preserves object key order,
-  ## so the emitted CSS variable order matches the document.
   let doc = parseJson(jsonText)
   if doc.hasKey("fontFaces"):
     result.fontFaces = doc["fontFaces"].getStr
@@ -95,15 +61,20 @@ proc loadDocsTokenLayer*(jsonText: string): DocsTokenLayer =
     raise newException(ValueError, "docs token layer: missing 'vars'")
   for name, spec in doc["vars"]:
     let kindLight = spec["light"].hasKey("token")
-    let b =
-      if kindLight:
-        token(parseBindingSide(spec["light"]), parseBindingSide(spec["dark"]))
-      else:
-        literal(parseBindingSide(spec["light"]), parseBindingSide(spec["dark"]))
-    result.vars.add (name, b)
+    let kindDark = spec["dark"].hasKey("token")
+    if kindLight and kindDark:
+      result.vars.add (name, token(parseBindingSide(spec["light"]), parseBindingSide(spec["dark"])))
+    else:
+      result.vars.add (name, literal(parseBindingSide(spec["light"]), parseBindingSide(spec["dark"])))
+  if doc.hasKey("densityVars") and doc["densityVars"].kind == JObject:
+    for name, dSpec in doc["densityVars"]:
+      result.densityVars.add DensityVar(
+        name: name,
+        compact: dSpec["compact"].getStr,
+        comfortable: dSpec["comfortable"].getStr,
+        spacious: dSpec["spacious"].getStr)
 
-proc valueFor(ts: TokenSet, b: Binding, dark: bool): string =
-  ## The resolved CSS value for one binding in the requested mode.
+proc valueFor*(ts: TokenSet, b: Binding, dark: bool): string =
   let raw = if dark: b.dark else: b.light
   case b.kind
   of bkLiteral: raw
@@ -111,50 +82,79 @@ proc valueFor(ts: TokenSet, b: Binding, dark: bool): string =
 
 proc emitBlock(layer: DocsTokenLayer, ts: TokenSet, dark: bool,
                indent: string): string =
-  ## The `--docs-*: value;` declaration lines for one mode.
   for (name, binding) in layer.vars:
     result.add indent & name & ": " & valueFor(ts, binding, dark) & ";\n"
 
-proc emitTokensCss*(layer: DocsTokenLayer, ts: TokenSet = TokenSet()): string =
-  ## Emits the docs token layer as CSS in the exact shape the framework's
-  ## `assets/style.css` already uses:
-  ##
-  ## * any `@font-face` prelude verbatim,
-  ## * a `:root { --docs-*: <light> }` block,
-  ## * a `[data-theme="dark"] { --docs-*: <dark> }` block, and
-  ## * a `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --docs-*: <dark> } }`
-  ##   block,
-  ##
-  ## so the system-preference default and the explicit toggle behave
-  ## exactly like the framework default. `ts` supplies the values for any
-  ## `bkToken` bindings; a purely-literal layer may pass the empty
-  ## default. The output contains no class selectors, so the build's CSS
-  ## purge step preserves every rule (see `core/asset_pipeline.purgeCss`).
+proc emitDensityBlock(layer: DocsTokenLayer; mode: Density; indent: string): string =
+  for dv in layer.densityVars:
+    let v = case mode
+      of dnCompact: dv.compact
+      of dnComfortable: dv.comfortable
+      of dnSpacious: dv.spacious
+    result.add indent & dv.name & ": " & v & ";\n"
+
+proc emitTokensCss*(layer: DocsTokenLayer, ts: TokenSet = TokenSet();
+                    defaultMode: Theme = thLight): string =
+  ## Emits the docs token layer as CSS.
+  ## When `defaultMode == thLight` (default) and `densityVars` is empty, the
+  ## output is byte-for-byte identical to M1: `:root` light, `[data-theme="dark"]`,
+  ## and `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) }`.
+  ## When `defaultMode == thDark`, `:root` emits the dark block, `[data-theme="light"]`
+  ## and `@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) }`
+  ## emit light, and `[data-theme="dark"]` explicitly restores dark.
   if layer.fontFaces.len > 0:
     result.add layer.fontFaces.strip(leading = false) & "\n\n"
 
-  result.add ":root {\n"
-  result.add emitBlock(layer, ts, dark = false, indent = "  ")
-  result.add "}\n\n"
+  if defaultMode == thLight:
+    result.add ":root {\n"
+    result.add emitBlock(layer, ts, dark = false, indent = "  ")
+    if layer.densityVars.len > 0:
+      result.add emitDensityBlock(layer, dnComfortable, indent = "  ")
+    result.add "}\n\n"
 
-  result.add "[data-theme=\"dark\"] {\n"
-  result.add emitBlock(layer, ts, dark = true, indent = "  ")
-  result.add "}\n\n"
+    result.add "[data-theme=\"dark\"] {\n"
+    result.add emitBlock(layer, ts, dark = true, indent = "  ")
+    result.add "}\n\n"
 
-  result.add "@media (prefers-color-scheme: dark) {\n"
-  result.add "  :root:not([data-theme=\"light\"]) {\n"
-  result.add emitBlock(layer, ts, dark = true, indent = "    ")
-  result.add "  }\n"
-  result.add "}\n"
+    result.add "@media (prefers-color-scheme: dark) {\n"
+    result.add "  :root:not([data-theme=\"light\"]) {\n"
+    result.add emitBlock(layer, ts, dark = true, indent = "    ")
+    result.add "  }\n"
+    result.add "}\n"
+  else:
+    result.add ":root {\n"
+    result.add "  color-scheme: dark;\n"
+    result.add emitBlock(layer, ts, dark = true, indent = "  ")
+    if layer.densityVars.len > 0:
+      result.add emitDensityBlock(layer, dnComfortable, indent = "  ")
+    result.add "}\n\n"
+
+    result.add ":root[data-theme=\"light\"] {\n"
+    result.add "  color-scheme: light;\n"
+    result.add emitBlock(layer, ts, dark = false, indent = "  ")
+    result.add "}\n\n"
+
+    result.add "@media (prefers-color-scheme: light) {\n"
+    result.add "  :root:not([data-theme=\"dark\"]) {\n"
+    result.add "    color-scheme: light;\n"
+    result.add emitBlock(layer, ts, dark = false, indent = "    ")
+    result.add "  }\n"
+    result.add "}\n\n"
+
+    result.add ":root[data-theme=\"dark\"] {\n"
+    result.add "  color-scheme: dark;\n"
+    result.add emitBlock(layer, ts, dark = true, indent = "  ")
+    result.add "}\n"
+
+  if layer.densityVars.len > 0:
+    result.add "\n[data-density=\"compact\"] {\n"
+    result.add emitDensityBlock(layer, dnCompact, indent = "  ")
+    result.add "}\n\n"
+    result.add "[data-density=\"spacious\"] {\n"
+    result.add emitDensityBlock(layer, dnSpacious, indent = "  ")
+    result.add "}\n"
 
 proc fixtureDocsTokenLayer*(): DocsTokenLayer =
-  ## A small, self-contained example docs token layer (deliverable 2's
-  ## "a fixture instance is fine for M1"). It mixes docs-specific literals
-  ## -- a warm `#f0eeea` canvas, a blue accent, a Geist font stack, and an
-  ## `@font-face` prelude -- with the framework's neutral values, each with
-  ## a light and a dark value. The real Metacraft/CodeTracer values (bound
-  ## partly to resolved design-system tokens) are applied in M2; this
-  ## fixture is what M1's emitter test exercises.
   result.fontFaces =
     "@font-face {\n" &
     "  font-family: \"Geist\";\n" &

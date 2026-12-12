@@ -26,7 +26,12 @@ import ./core/references
 import ./core/openapi
 import ./core/api_reference_vm
 import ./core/nimdoc
+import ./core/symbol_ingest
 import ./core/symbol_reference_vm
+import ./core/clispec_ingest
+import ./core/cli_reference_vm
+import ./core/rpc_ingest
+import ./core/rpc_reference_vm
 import ./core/tutorial_vm
 import ./core/version_vm
 import ./core/i18n_vm
@@ -38,6 +43,8 @@ import ./components/language_switcher
 import ./components/markdown_page
 import ./components/api_reference_page
 import ./components/symbol_reference_page
+import ./components/cli_reference_page
+import ./components/rpc_reference_page
 import ./components/tutorial_page
 
 const unmatchableVersionPath = "/\x00unknown-version"
@@ -198,6 +205,9 @@ proc renderPath(path: string; contentDir: string; manifest: RouteManifest;
   ## framework default the theme bootstrap is the head's `headTop` (inside
   ## `<head>`, after the charset meta) -- never emitted before `<head>`.
   var headRegion = renderSecureDocumentHeadHtml(head, cfg)
+  if entry.layout == lkReference or entry.pageKind in {pkCliReference, pkRpcReference}:
+    headRegion = headRegion.replace("<meta charset=\"utf-8\" />",
+      "<meta charset=\"utf-8\" /><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />")
   if cfg.emitLlmsTxt and entry.status == rsOk and entry.meta.contentPath.len > 0:
     let mdHref = "/" & markdownRelPath(entry.canonicalPath)
     let altLinks =
@@ -272,49 +282,84 @@ proc renderPath(path: string; contentDir: string; manifest: RouteManifest;
           renderMarkdownPageHtml(pageTitle, doc.blocks, navigation,
             serverSearch = cfg.search,
             siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml,
-            chrome = chromeOf(cfg), minimal = minimal) & "</body></html>"
+            chrome = chromeOf(cfg, entry.canonicalPath), minimal = minimal) & "</body></html>"
     elif entry.pageKind == pkApiReference:
-      ## M7 deliverable 2: the route's `contentPath` binds to a
-      ## consumer-supplied OpenAPI v3 spec file (YAML or JSON). The raw
-      ## file read can raise (a missing file) -- caught by this proc's own
-      ## try/except into the M6 500 fallback -- but ingestion itself is
-      ## tolerant: a MALFORMED spec yields a typed error the page renders
-      ## as an inline notice, never a crash (M7 deliverable 1's contract).
       let specRaw = readFile(effContentDir / entry.meta.contentPath)
       let ingest = ingestOpenApi(specRaw, entry.meta.contentPath)
-      let apiVm = buildApiReferenceViewModel(ingest, entry.meta.title)
-      let pageTitle = if apiVm.title.len > 0: apiVm.title else: entry.meta.title
-      let navPages = buildNavPages(effManifest, loadEntry)
-      let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
-                                                sectionOrder = cfg.sectionOrder,
-                                                expandAll = cfg.expandAllNavSections,
-                                                sectionLabels = cfg.sectionLabels)
-      renderFn = proc(): string =
-        htmlOpen & headRegion & "<body>" & bodyChrome &
-          renderApiReferencePageHtml(pageTitle, apiVm, navigation,
-            serverSearch = cfg.search,
-            siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg)) & "</body></html>"
+      if entry.layout == lkReference:
+        let apiVm = newApiReferenceVM(ingest, entry.meta.title, tryItEnabled = cfg.enableApiTryIt)
+        let pageTitle = if apiVm.title().len > 0: apiVm.title() else: entry.meta.title
+        renderFn = proc(): string =
+          htmlOpen & headRegion & "<body>" & bodyChrome &
+            renderApiReferencePageHtml(pageTitle, apiVm,
+              serverSearch = cfg.search,
+              siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg, entry.canonicalPath)) & "</body></html>"
+      else:
+        let apiVm = buildApiReferenceViewModel(ingest, entry.meta.title)
+        let pageTitle = if apiVm.title.len > 0: apiVm.title else: entry.meta.title
+        let navPages = buildNavPages(effManifest, loadEntry)
+        let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
+                                                  sectionOrder = cfg.sectionOrder,
+                                                  expandAll = cfg.expandAllNavSections,
+                                                  sectionLabels = cfg.sectionLabels)
+        renderFn = proc(): string =
+          htmlOpen & headRegion & "<body>" & bodyChrome &
+            renderApiReferencePageHtml(pageTitle, apiVm, navigation,
+              serverSearch = cfg.search,
+              siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg, entry.canonicalPath)) & "</body></html>"
     elif entry.pageKind == pkSymbolReference:
-      ## M8 deliverable 1: the route's `contentPath` binds to a
-      ## consumer-supplied Nim SOURCE file. The raw read can raise (a
-      ## missing file) -- caught by this proc's own try/except into the M6
-      ## 500 fallback -- but ingestion itself is tolerant: unparseable
-      ## source yields a typed error the page renders as an inline notice,
-      ## never a crash (M8 deliverable 1's contract, mirroring OpenAPI).
       let srcRaw = readFile(effContentDir / entry.meta.contentPath)
-      let ingest = parseNimDoc(srcRaw, moduleNameFromPath(entry.meta.contentPath))
-      let symVm = buildSymbolReferenceViewModel(ingest, entry.meta.title)
-      let pageTitle = if entry.meta.title.len > 0: entry.meta.title else: symVm.title
-      let navPages = buildNavPages(effManifest, loadEntry)
-      let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
-                                                sectionOrder = cfg.sectionOrder,
-                                                expandAll = cfg.expandAllNavSections,
-                                                sectionLabels = cfg.sectionLabels)
+      if entry.layout == lkReference:
+        var ingest = ingestSymbolArtifact(srcRaw, entry.meta.contentPath)
+        resolveSignatureLinks(ingest.module, symbolIndex)
+        let mentions = buildSymbolMentions(effContentDir, effManifest, symbolIndex)
+        let symVm = newSymbolReferenceVM(ingest, entry.meta.title, mentions, entry.canonicalPath)
+        let pageTitle = if entry.meta.title.len > 0: entry.meta.title else: symVm.title()
+        renderFn = proc(): string =
+          htmlOpen & headRegion & "<body>" & bodyChrome &
+            renderSymbolReferencePageHtml(pageTitle, symVm,
+              serverSearch = cfg.search,
+              siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg, entry.canonicalPath)) & "</body></html>"
+      else:
+        let ingest = parseNimDoc(srcRaw, moduleNameFromPath(entry.meta.contentPath))
+        let symVm = buildSymbolReferenceViewModel(ingest, entry.meta.title)
+        let pageTitle = if entry.meta.title.len > 0: entry.meta.title else: symVm.title
+        let navPages = buildNavPages(effManifest, loadEntry)
+        let navigation = buildNavigationViewModel(navPages, entry.canonicalPath,
+                                                  sectionOrder = cfg.sectionOrder,
+                                                  expandAll = cfg.expandAllNavSections,
+                                                  sectionLabels = cfg.sectionLabels)
+        renderFn = proc(): string =
+          htmlOpen & headRegion & "<body>" & bodyChrome &
+            renderSymbolReferencePageHtml(pageTitle, symVm, navigation,
+              serverSearch = cfg.search,
+              siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg, entry.canonicalPath)) & "</body></html>"
+    elif entry.pageKind == pkCliReference:
+      let specRaw = readFile(effContentDir / entry.meta.contentPath)
+      let ingest = ingestCliSpec(specRaw)
+      let cliVm = newCliReferenceVM(ingest)
+      let pageTitle = if entry.meta.title.len > 0: entry.meta.title
+                      elif ingest.spec.program.len > 0: ingest.spec.program & " CLI Reference"
+                      else: "CLI Reference"
       renderFn = proc(): string =
         htmlOpen & headRegion & "<body>" & bodyChrome &
-          renderSymbolReferencePageHtml(pageTitle, symVm, navigation,
+          renderCliReferencePageHtml(pageTitle, cliVm,
             serverSearch = cfg.search,
-            siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml, chrome = chromeOf(cfg)) & "</body></html>"
+            siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml,
+            chrome = chromeOf(cfg, entry.canonicalPath), rawSpecJson = specRaw) & "</body></html>"
+    elif entry.pageKind == pkRpcReference:
+      let specRaw = readFile(effContentDir / entry.meta.contentPath)
+      let ingest = ingestRpcSpec(specRaw, entry.meta.contentPath)
+      let rpcVm = newRpcMcpReferenceVM(ingest)
+      let pageTitle = if entry.meta.title.len > 0: entry.meta.title
+                      elif ingest.spec.title.len > 0: ingest.spec.title
+                      else: "RPC / MCP Reference"
+      renderFn = proc(): string =
+        htmlOpen & headRegion & "<body>" & bodyChrome &
+          renderRpcReferencePageHtml(pageTitle, rpcVm,
+            serverSearch = cfg.search,
+            siteLogo = cfg.siteLogo, logoHref = cfg.logoHref, footerHtml = cfg.footerHtml,
+            chrome = chromeOf(cfg, entry.canonicalPath), rawSpecJson = specRaw) & "</body></html>"
     elif entry.pageKind == pkTutorial:
       ## M10 deliverable 1: the route's `contentPath` binds to a
       ## consumer-supplied markdown file whose top-level `##` (H2) sections

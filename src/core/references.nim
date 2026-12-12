@@ -312,28 +312,74 @@ when not defined(js):
   import ./openapi
   import ./api_reference_vm
   import ./nimdoc
+  import ./symbol_ir
+  import ./symbol_ingest
   import ./symbol_reference_vm
+  import ./clispec_ingest
+  import ./cli_reference_vm
+  import ./rpc_ingest
+  import ./rpc_reference_vm
 
   proc buildSymbolIndex*(contentDir: string; manifest: RouteManifest): Table[string, string] =
-    ## M8 deliverable 2: the global `[[sym:...]]` query -> anchor-href map,
-    ## built by parsing every `pkSymbolReference` page's bound Nim source
-    ## (`nimdoc.parseNimDoc`) and adding its `query -> routePath#anchor`
-    ## entries (`symbol_reference_vm.addSymbolIndexEntries`). The one place
-    ## the SSR render path (`ssr.renderRoute`, so a valid symref rewrites to
-    ## a real link) and this module's own reference check both resolve
-    ## symrefs from, so a rendered symref's href and its validation always
-    ## agree. Tolerant: a source that can't be read/parsed simply
-    ## contributes no entries (the "never fail the whole build on a load
-    ## error" policy `checkContentGraph`'s OpenAPI branch already follows).
     result = initTable[string, string]()
     for entry in manifest.entries:
       if entry.pageKind == pkSymbolReference:
         try:
           let srcPath = contentDir & "/" & entry.meta.contentPath
-          let ingest = parseNimDoc(readFile(srcPath), moduleNameFromPath(entry.meta.contentPath))
-          addSymbolIndexEntries(result, ingest.module, entry.canonicalPath)
+          let raw = readFile(srcPath)
+          if entry.meta.contentPath.toLowerAscii().endsWith(".nim"):
+            let ingest = parseNimDoc(raw, moduleNameFromPath(entry.meta.contentPath))
+            addSymbolIndexEntries(result, ingest.module, entry.canonicalPath)
+          else:
+            let ingest = ingestSymbolArtifact(raw, entry.meta.contentPath)
+            addSymbolIndexEntries(result, ingest.module, entry.canonicalPath)
         except CatchableError:
           discard
+
+  proc buildSymbolMentions*(contentDir: string; manifest: RouteManifest;
+                            symbolIndex: Table[string, string]): Table[string, seq[SymbolMention]] =
+    ## Bi-directional "Mentioned In" reverse map: records every published
+    ## Markdown page (and nearest enclosing H2/H3 heading) citing `[[sym:...]]`
+    ## or linking directly to a symbol anchor.
+    result = initTable[string, seq[SymbolMention]]()
+    var knownSymTargets = initHashSet[string]()
+    for v in symbolIndex.values: knownSymTargets.incl v
+    let resolvePath = makeContentPathResolver(manifest)
+    for entry in manifest.entries:
+      if entry.pageKind notin {pkMarkdown, pkTutorial} or entry.meta.contentPath.len == 0:
+        continue
+      try:
+        let ce = loadContentEntry(contentDir, entry.meta.contentPath)
+        # Parse with nil symbol resolver so `[[sym:...]]` stays `ikSymRef`, while
+        # standard Markdown links to symbol anchors are also captured via `linkSpans`.
+        let doc = parseMarkdownDoc(ce.page.body, ce.source.path, resolvePath, nil)
+        let pageTitle = if ce.page.title.len > 0: ce.page.title else: entry.meta.title
+        let pageUrl = routeUrl(entry.canonicalPath)
+        var currentSection = ""
+        var seenTargets = initHashSet[string]()
+        for blk in doc.blocks:
+          if blk.kind == bkHeading and blk.level in {2, 3}:
+            var hTxt = ""
+            for sp in blk.headingSpans: hTxt.add sp.text
+            currentSection = hTxt.strip()
+          var hitTargets: seq[string] = @[]
+          for sp in symRefSpans(@[blk]):
+            if symbolIndex.hasKey(sp.text):
+              hitTargets.add symbolIndex[sp.text]
+          for sp in linkSpans(@[blk]):
+            if sp.href in knownSymTargets:
+              hitTargets.add sp.href
+          for target in hitTargets:
+            let dedupKey = target & "|" & currentSection
+            if dedupKey notin seenTargets:
+              seenTargets.incl dedupKey
+              if not result.hasKey(target): result[target] = @[]
+              result[target].add SymbolMention(
+                pageTitle: pageTitle,
+                routePath: pageUrl,
+                sectionTitle: currentSection)
+      except CatchableError:
+        discard
 
   type
     BrokenReferenceError* = object of CatchableError
@@ -493,10 +539,33 @@ when not defined(js):
       if entry.pageKind == pkSymbolReference and contentPathToRoute.hasKey(entry.meta.contentPath):
         try:
           let srcPath = contentDir & "/" & entry.meta.contentPath
-          let ingest = parseNimDoc(readFile(srcPath), moduleNameFromPath(entry.meta.contentPath))
+          let raw = readFile(srcPath)
           var symAnchors = initHashSet[string]()
-          for a in symbolAnchorIds(ingest.module): symAnchors.incl a
+          if entry.meta.contentPath.toLowerAscii().endsWith(".nim"):
+            let ingest = parseNimDoc(raw, moduleNameFromPath(entry.meta.contentPath))
+            for a in symbolAnchorIds(ingest.module): symAnchors.incl a
+          else:
+            let ingest = ingestSymbolArtifact(raw, entry.meta.contentPath)
+            for a in symbolAnchorIds(ingest.module): symAnchors.incl a
           anchorsByRoute[contentPathToRoute[entry.meta.contentPath]] = symAnchors
+        except CatchableError:
+          discard
+      elif entry.pageKind == pkCliReference and contentPathToRoute.hasKey(entry.meta.contentPath):
+        try:
+          let specPath = contentDir & "/" & entry.meta.contentPath
+          let ingest = ingestCliSpec(readFile(specPath))
+          var cliAnchors = initHashSet[string]()
+          for a in cliAnchorIds(ingest.spec): cliAnchors.incl a
+          anchorsByRoute[contentPathToRoute[entry.meta.contentPath]] = cliAnchors
+        except CatchableError:
+          discard
+      elif entry.pageKind == pkRpcReference and contentPathToRoute.hasKey(entry.meta.contentPath):
+        try:
+          let specPath = contentDir & "/" & entry.meta.contentPath
+          let ingest = ingestRpcSpec(readFile(specPath), entry.meta.contentPath)
+          var rpcAnchors = initHashSet[string]()
+          for a in rpcAnchorIds(ingest.spec): rpcAnchors.incl a
+          anchorsByRoute[contentPathToRoute[entry.meta.contentPath]] = rpcAnchors
         except CatchableError:
           discard
 

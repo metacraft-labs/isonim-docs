@@ -1,24 +1,5 @@
 ## isonim-docs Layer 2 — rendering for the theme ViewModel
-## (`src/core/theme_vm.nim`, M2 deliverable 2).
-##
-## Mirrors `search_view.nim`'s own split: a purely structural rendering
-## of whatever `ThemeViewModel` state it's handed -- one `<button>`
-## carrying `data-theme`/`aria-pressed`/`aria-label` attributes that
-## reflect the *current* theme -- with no click wiring of its own (that
-## live behaviour is a platform-specific concern belonging to the
-## JS-target-only mount entry, `src/main_web.nim`, exactly the same
-## "generic rendering here, live wiring at the Layer 4 shell" split
-## `components/shell.nim`'s own docstring calls out).
-##
-## `renderThemeBootstrapHtml` is the separate, SSR-only no-flash piece:
-## a real (not a JSON data island, unlike `search_view.
-## renderSearchBootstrapHtml`) inline `<script>` that runs synchronously
-## in `<head>`, before the page paints, so the very first frame already
-## carries the right `data-theme` attribute on `<html>` -- reading
-## `localStorage` first, falling back to `prefers-color-scheme`. Both
-## halves agree on the one shared `theme_vm.resolveInitialTheme`
-## precedence rule; this script is a hand-written JS restatement of it
-## (real client-side execution, not something `nim js` compiles).
+## (`src/core/theme_vm.nim`, M2 deliverable 2 + Metacraft 10/10 upgrade).
 
 import isonim/ssr/escape
 import ../core/theme_vm
@@ -33,10 +14,8 @@ proc toggleAriaLabel(theme: Theme): string =
 
 proc toggleGlyph(theme: Theme): string =
   case theme
-  of thLight: "☀" # sun -- shown while light is active, click to go dark
-  of thDark: "☽"  # crescent moon -- shown while dark is active
-
-# --- MockRenderer / browser tree mode -----------------------------------
+  of thLight: "☀"
+  of thDark: "☽"
 
 proc renderThemeToggle*[R, E](r: R; vm: ThemeViewModel): E =
   let btn = r.createElement("button")
@@ -49,8 +28,6 @@ proc renderThemeToggle*[R, E](r: R; vm: ThemeViewModel): E =
   r.appendChild(btn, r.createTextNode(toggleGlyph(vm.theme)))
   btn
 
-# --- SSR string mode ------------------------------------------------------
-
 proc renderThemeToggleHtml*(vm: ThemeViewModel): string =
   "<button type=\"button\" id=\"" & themeToggleId & "\" class=\"" & themeToggleClass &
     "\" data-theme=\"" & themeToString(vm.theme) &
@@ -61,10 +38,6 @@ proc renderThemeToggleHtml*(vm: ThemeViewModel): string =
 const themeBootstrapScriptId* = "docs-theme-bootstrap"
 
 proc escapeJsString(s: string): string =
-  ## Minimal single-quoted JS string literal escaping for the fixed,
-  ## framework-controlled constants (`themeStorageKey`/`themeAttrName`)
-  ## this bootstrap script embeds -- never user/content-supplied text,
-  ## so this doesn't need `search_vm.escapeJsonString`'s full generality.
   result.add '\''
   for c in s:
     case c
@@ -74,10 +47,7 @@ proc escapeJsString(s: string): string =
   result.add '\''
 
 proc themeBootstrapScriptBody*(): string =
-  ## The raw JS body of the no-flash bootstrap -- the exact text between the
-  ## `<script>` tags. Split out from `renderThemeBootstrapHtml` so the M12
-  ## CSP manager (`core/csp.nim`) can hash the identical bytes a browser
-  ## hashes when matching a `'sha256-...'` script-src source.
+  ## Preserves M2 / M12 CSP-hashed byte-identical bootstrap script body.
   "(function(){try{" &
     "var k=" & escapeJsString(themeStorageKey) & ";" &
     "var a=" & escapeJsString(themeAttrName) & ";" &
@@ -88,13 +58,27 @@ proc themeBootstrapScriptBody*(): string =
     "document.documentElement.setAttribute(a,t);" &
     "}catch(e){}})();"
 
+proc themeBootstrapScriptBody*(defaultTheme: Theme; restoreDensity: bool = true): string =
+  ## Metacraft 10/10 zero-FOUC bootstrap supporting dark-primary default and
+  ## `data-density` restoration from `localStorage["isonim-docs-density"]`.
+  let fallbackExpr =
+    if defaultTheme == thDark:
+      "(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark'"
+    else:
+      "(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'"
+  result = "(function(){try{" &
+    "var k=" & escapeJsString(themeStorageKey) & ";" &
+    "var a=" & escapeJsString(themeAttrName) & ";" &
+    "var t=localStorage.getItem(k);" &
+    "if(t!=='light'&&t!=='dark'){t=" & fallbackExpr & ";}" &
+    "document.documentElement.setAttribute(a,t);"
+  if restoreDensity:
+    result.add "var dk=" & escapeJsString(densityStorageKey) & ";" &
+      "var da=" & escapeJsString(densityAttrName) & ";" &
+      "var d=localStorage.getItem(dk);" &
+      "if(d==='compact'||d==='comfortable'||d==='spacious'){document.documentElement.setAttribute(da,d);}"
+  result.add "}catch(e){}})();"
+
 proc renderThemeBootstrapHtml*(): string =
-  ## The no-flash bootstrap: a synchronous inline `<script>` meant to be
-  ## emitted as early as possible in `<head>` (see `src/ssr.nim`), so it
-  ## runs -- and sets `data-theme` on `document.documentElement` -- before
-  ## the browser paints anything, avoiding a flash of the wrong theme.
-  ## Wrapped in `try/catch` because `localStorage`/`matchMedia` access can
-  ## throw in locked-down embeds/private-browsing modes; a theme bootstrap
-  ## failing must never be the reason a page fails to render.
   "<script id=\"" & themeBootstrapScriptId & "\">" &
     themeBootstrapScriptBody() & "</script>"
