@@ -23,6 +23,28 @@ for each deliverable, write the failing test, then the code that makes it pass.
   - Embedding / editor stories contract: `../isonim/src/isonim/editor.nim`,
     `../isonim/examples/wanderlust/stories.nim`.
 
+## Build and test entry points
+
+```sh
+just build             # repro build: every compile of the graph (repro.nim)
+just test              # repro test: every line of docs-test-c, docs-test-js
+                       #   and docs-smoke, as graph edges
+just ci-docs           # the same three recipes run directly (CI runs this)
+just test-runquota-bridge # the {{rq}} RunQuota bridge of the direct recipes
+```
+
+`just build` and `just test` run the Reprobuild graph (`repro.nim`), which
+takes a RunQuota lease for each action. `repro.nim` reads the `docs-test-c`,
+`docs-test-js` and `docs-smoke` recipes and makes edges of each of their
+lines, so a suite added to one of them runs under `just test` too, and a line
+it cannot model stops the graph's evaluation with that line. Every other
+recipe line that runs `nim` itself, directly or under `nix develop …
+--command` (in `Justfile` and `site/Justfile`), puts `{{rq}}`
+(`runquota.just`) in front of it, so it takes a lease from the host's budget where RunQuota is installed
+and runs unchanged where it is not; `RQ=` turns the bridge off for one run.
+Keep the prefix on any heavy command you add: `just test-runquota-bridge`
+fails when a bridged recipe loses it.
+
 ## Architecture rules (from IsoNim cross-platform architecture)
 
 - **Layer 3 ViewModels** (`src/core/`): pure reactive state (`Signal`/`Memo`),

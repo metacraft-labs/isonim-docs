@@ -39,6 +39,10 @@ jobs:
 
       # The single entry point a clean checkout uses: the full
       # dual-target docs test matrix plus the compile smoke (see
-      # isonim-docs/Justfile's `ci-docs` recipe).
+      # isonim-docs/Justfile's `ci-docs` recipe). `just test` (`repro
+      # test`) runs every line of the same three recipes as graph edges;
+      # this job runs the recipes directly in the dev shell, without
+      # `repro`, and each heavy command takes a RunQuota lease through the
+      # recipes' `{{rq}}` prefix where the runner has RunQuota.
       - name: Run isonim-docs CI
         run: dev-exec just ci-docs
