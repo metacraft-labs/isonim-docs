@@ -1,0 +1,250 @@
+#+TITLE: Cli Reference
+
+* Feature
+  :PROPERTIES:
+  :status: proposed
+  :origin: agent
+  :authoritative_proposal: true
+  :priority: P1
+  :complexity: high
+  :depends_on: routing-and-state cross-link-resolution metacraft-theme
+  :END:
+
+A specialized CLI reference module that ingests structured command-line schemas (=nim-cli-spec= =clispec-help/1=, Rust =clap= JSON, and portable =cli-ref/1= schemas from tools such as =ct= and =repro=) and drives a pure, dual-target headless ViewModel (=CliReferenceVM=) for interactive, accessible, three-column CLI documentation.
+
+* Acceptance Criteria
+
+- [ ] Ingests =clispec-help/1= (=nim-cli-spec= =--help=json=), =clap= structured JSON, and =cli-ref/1= portable JSON schemas without raising unhandled exceptions on malformed input
+- [ ] Compiles and passes headless Tier-1 unit tests identically on both =nim c= and =nim js= with zero DOM, CSS, or filesystem imports in Layer 3
+- [ ] Renders a strict three-column desktop layout (via =lkReference= / =.docs-ref-layout=): Left Command Tree, Center Synopsis + Parameter/Env/Exit-Code Reference, Right Sticky Real-World Examples
+- [ ] Provides an interactive synopsis/flag builder that updates the copyable command line live in =sh= (POSIX/Bash/Zsh) and =pwsh= (PowerShell) dialects with injection-safe single-quoted escaping and scoped environment-variable syntax
+- [ ] Enforces and surfaces mutually exclusive flag groups, =requires=/=implies= dependencies, =alsoSets= side effects, and =retired= flag/subcommand replacements
+- [ ] Displays consolidated environment-variable precedence (=CLI > ENV > Config File > Default=) and structured exit-code matrices using tabular numerals
+- [ ] Mints deterministic, deep-linkable anchor IDs through =isonim/content/anchors.AnchorIdRegistry= and resolves =[[cli:...]]= cross-references in =references.checkContentGraph=
+- [ ] Integrates every command and flag into client/server search and PageKind-aware =llms.txt= / =llms-full.txt= Markdown output
+- [ ] Preserves byte-for-byte SSR/DOM parity (=renderCliReference= and =renderCliReferenceHtml=) and renders every visible command section in SSR so all =#cmd-...= and =#flag-...= anchors work with JavaScript disabled
+
+* State-of-the-Art Benchmark Synthesis
+
+Modern CLI reference UX (2025--2026) serves two simultaneous audiences: human operators scanning for exact flags and copyable recipes, and coding agents/CI pipelines consuming deterministic contracts. This specification synthesizes the strongest patterns across leading CLI references:
+
+- *GitHub CLI (=gh=)*: logical command-tree grouping (verb/noun hierarchy), concrete examples alongside every subcommand, and explicit distinction between human TTY output and machine-piped =--json= output.
+- *Stripe CLI*: action-oriented recipes paired with flag documentation, clear separation of global vs. subcommand-local flags, and frictionless web-to-terminal copy flows.
+- *Railway CLI*: progressive disclosure separating primary day-to-day commands from secondary/advanced plumbing commands.
+- *Deno & Bun (=bunli=)*: code-first typed schemas driving both parser validation and reference synopses so documentation can never drift from binary behavior.
+- *Cargo / =clap= & Metacraft =nim-cli-spec=*: single-source-of-truth machine-readable schemas (=clispec-help/1= via =--help=json=) capturing spelling conventions, negation (=--no-<flag>=), value formats (=separate=, =equals=, =concat=), closed value sets, environment bindings, configuration-file keys, and retired spellings with replacement hints.
+
+* Schema Ingestion (=src/core/clispec_ingest.nim=)
+
+Ingestion is pure, filesystem-free, and dual-target (uses =std/[json, strutils, sets]= only; no =std/os= or =staticRead=). Every supported source format lowers onto a single canonical =CliReferenceSpec= intermediate representation, returning a tolerant =CliSpecIngest(ok: bool, spec: CliReferenceSpec, errors: seq[string])= that never crashes a consumer build on malformed input.
+
+** Supported Schema Dialects
+
+| Dialect | Detection Key / Marker | Typical Producers | Fidelity Notes |
+|---------+------------------------+-------------------+----------------|
+| =clispec-help/1= | Top-level ="schema": "clispec-help/1"= | =nim-cli-spec= binaries (=--help=json=), =repro=, =isonim-docs= | Lossless mapping of =command= tree (=commands= array), =parameters=, =spellings=, =negation=, =value=, =format=, =choices=, =list=, =separator=, =counted=, =required=, =default= (=null= vs =""= distinguished via =hasDefault=), =env=, =configKeys=, =alsoSets=, =acceptsNextWord=, =refuseFalse=, =dynamicCompletion=, =completer=, =declaredIn=, =visibility=, =tier=, =group=, =shadowedByWord=, =retired=, =examples=, =conventions=, =parsing= (=flagMatching=, =commandMatching=, =rules=). Optional omitted keys (=group=, =tier=, =retired=, =rest=, =afterSeparator=, =shadowedByWord=, =commandMatching=) default cleanly to =""=, =ctPrimary=, =@[]=, =false=, ="exact"= |
+| =clap-json/1= | Top-level ="clap_version"= or ="args"= + ="subcommands"= | Rust =clap= binaries (e.g., CodeTracer =ct=) | Maps =subcommands= array, =arg_groups= (exclusive/required), =conflicts_with=, =requires=, =value_parser= choices, =env=, =action= (=SetTrue=, =Count=, =Append=), =global= inheritance, =hide= |
+| =cli-ref/1= | Top-level ="schema": "cli-ref/1"= | Portable hand-authored or custom-exported JSON specs | Superset schema adding first-class =exitCodes=, =mutualExclusionGroups=, =requires=, =implies=, =stability=, =platformNotes=, and =outputExamples= (dry-run vs. live) |
+
+A consumer may also attach an optional sidecar overlay (=cli-ref-overlay/1=) to a generated =clispec-help/1= or =clap= export so hand-written exit-code tables, dry-run/live example outputs, stability badges, or mutual-exclusion metadata enrich the machine-generated schema without hand-editing generated JSON.
+
+** Canonical Intermediate Representation
+
+#+begin_src nim
+type
+  CliParamKind* = enum
+    cpkPositional
+    cpkFlag
+
+  CliValueMode* = enum
+    cvmNone       ## boolean switch or counted flag
+    cvmRequired   ## requires a value (--out <path>)
+    cvmOptional   ## bare flag takes optionalValue, or --flag=val
+
+  CliArgFormat* = enum
+    cafSeparate   ## --flag value or --flag=value
+    cafEquals     ## --flag=value only
+    cafConcat     ## -DVALUE
+
+  CliVisibility* = enum
+    cvShown
+    cvInternal
+    cvHidden
+
+  CliTier* = enum
+    ctPrimary
+    ctSecondary
+
+  CliStability* = enum
+    csStable
+    csExperimental
+    csDeprecated
+
+  CliParamSpec* = object
+    name*: string
+    kind*: CliParamKind
+    spellings*: seq[string]          ## e.g. @["--format", "-f"]
+    negation*: string                ## e.g. "--no-color", or ""
+    valueMode*: CliValueMode
+    format*: CliArgFormat
+    valueName*: string               ## semantic type name
+    placeholder*: string             ## display metavariable (<path>, <n>)
+    choices*: seq[string]            ## closed enum values, empty if open
+    isList*: bool
+    separator*: string               ## list delimiter if any (e.g. ",")
+    counted*: bool                   ## -v, -vv, -vvv
+    required*: bool
+    hasDefault*: bool                ## true even when defaultVal == "" (distinguishes JSON null)
+    defaultVal*: string              ## default literal when hasDefault == true
+    envVars*: seq[string]            ## ordered by precedence, first match wins
+    configKeys*: seq[tuple[source: string, key: string]]
+    group*: string                   ## parameter group heading
+    visibility*: CliVisibility
+    stability*: CliStability
+    deprecatedMsg*: string
+    position*: int                   ## positional index (0-based)
+    rest*: bool                      ## captures all remaining argv verbatim
+    afterSeparator*: bool            ## captures argv after `--`
+    acceptsNextWord*: bool           ## for cvmOptional: bare flag may consume next word
+    refuseFalse*: bool               ## boolean switch refuses explicit false (--flag=false)
+    dynamicCompletion*: bool         ## dynamic shell completion registered
+    completer*: string               ## completer expression name, or ""
+    declaredIn*: seq[string]         ## command path that declared this param
+    inherited*: bool                 ## true when declaredIn != current command path
+    exclusiveGroup*: string          ## mutual-exclusion group ID, or ""
+    conflictsWith*: seq[string]      ## parameter names that cannot co-occur
+    requiresParams*: seq[string]     ## parameter names required when set
+    implies*: seq[tuple[param: string, value: string]]
+    alsoSets*: seq[tuple[param: string, value: string]]
+    help*: string
+    longHelp*: string
+
+  CliRetiredSpec* = object
+    spelling*: string
+    kind*: string                    ## "flag" | "subcommand"
+    replacement*: string
+    declaredIn*: seq[string]
+
+  CliExampleSpec* = object
+    title*: string
+    commandSh*: string               ## POSIX / Bash / Zsh invocation
+    commandPwsh*: string             ## optional PowerShell variant (synthesized if empty)
+    help*: string
+    output*: string                  ## optional expected stdout/stderr snippet
+    dryRunOutput*: string            ## optional dry-run comparison snippet
+
+  CliExitCodeSpec* = object
+    code*: int
+    name*: string                    ## e.g. "OK", "RUNTIME_ERROR", "USAGE_ERROR"
+    severity*: string                ## "success" | "error" | "warning" | "info"
+    meaning*: string
+    recovery*: string                ## actionable remediation hint
+
+  CliCommandSpec* = object
+    name*: string
+    path*: seq[string]               ## e.g. @["trace", "export"]
+    aliases*: seq[string]
+    usage*: string
+    help*: string
+    longHelp*: string
+    group*: string
+    tier*: CliTier
+    visibility*: CliVisibility
+    stability*: CliStability
+    shadowedByWord*: bool
+    params*: seq[CliParamSpec]
+    retired*: seq[CliRetiredSpec]
+    examples*: seq[CliExampleSpec]
+    exitCodes*: seq[CliExitCodeSpec] ## overrides/extends spec-level exit codes
+    subcommands*: seq[CliCommandSpec]
+
+  CliReferenceSpec* = object
+    program*: string
+    version*: string
+    summary*: string
+    conventions*: seq[tuple[source: string, style: string]]
+    flagMatching*: string
+    commandMatching*: string         ## "exact" | "ignoreCase" | "ignoreStyle"
+    parseRules*: seq[string]
+    defaultExitCodes*: seq[CliExitCodeSpec]
+    root*: CliCommandSpec
+
+  CliSpecIngest* = object
+    ok*: bool
+    spec*: CliReferenceSpec
+    errors*: seq[string]
+#+end_src
+
+* Layer 3 Headless ViewModel (=src/core/cli_reference_vm.nim=)
+
+=CliReferenceVM= lives in =src/core/cli_reference_vm.nim= and imports ONLY =std/[strutils, tables, sets, algorithm]=, =isonim/core/[signals, computation]=, =isonim/content/anchors=, and =./clispec_ingest=. It never touches the DOM, =localStorage=, CSS, or the filesystem.
+
+** Reactive State Signals
+
+| Signal | Type | Deterministic SSR Default | Purpose |
+|--------+------+---------------------------+---------|
+| =activeCommandPath= | =Signal[seq[string]]= | =@[]= (root command) | Currently highlighted command in the tree; synchronized with =#cmd-...= URL hash and scroll-spy on the client |
+| =flagQuery= | =Signal[string]= | =""= | Instant case-insensitive filter across flag spellings, short forms, env vars, config keys, and help text |
+| =flagFilterScope= | =Signal[CliFlagScope]= | =cfsAll= | Scope filter pill: =cfsAll=, =cfsRequired=, =cfsLocal=, =cfsInherited=, =cfsEnvBacked= |
+| =showInternal= | =Signal[bool]= | =false= | Toggles display of =cvInternal= commands/flags; =cvHidden= items are never rendered |
+| =showSecondary= | =Signal[bool]= | =false= | Toggles display of =ctSecondary= tier subcommands in the command tree |
+| =selectedShell= | =Signal[CliShellDialect]= | =csdSh= | Active shell dialect (=csdSh= or =csdPwsh=); persisted via injected =CliStorageGet=/=CliStorageSet= closure seam (matching =theme_vm.nim=) |
+| =builderValues= | =Signal[Table[string, CliBuilderValue]]= | empty table | Per-command interactive synopsis builder selections keyed by =cmdAnchor & ":" & param.name= |
+| =activeExampleOutputs= | =Signal[Table[string, CliOutputMode]]= | empty table (=comLive=) | Per-example toggle between live output (=comLive=) and dry-run output (=comDryRun=) when both exist |
+| =copiedId= | =Signal[string]= | =""= | Identifies the last copied synopsis or example ID for ephemeral confirmation; cleared via =TestClock= / timer seam |
+
+** Derived Memos and Pure Reducers
+
+- =commandTree: Memo[seq[CliTreeNode]]= — hierarchical navigation model filtered by =showInternal= and =showSecondary=, carrying stable =anchorId=, display name, tier/stability badge, and active-path highlight flag.
+- =visibleCommands: Memo[seq[CliCommandViewModel]]= — ordered flat list of every visible command section (depth-first, root first), each with its own =positionals=, =localFlagGroups=, =inheritedFlagGroups=, =retiredEntries=, =examples=, =envMatrix=, and =exitCodeMatrix=. Rendering every visible command section in SSR guarantees that zero-JS readers can deep-link to any =#cmd-...= or =#flag-...= anchor directly (matching =api_reference.nim= and =symbol_reference.nim=).
+- =liveSynopsisFor(vm, cmdAnchor): CliSynopsisLine= — dynamically constructs the copyable invocation for a command from =builderValues= + =selectedShell=:
+  - *Injection-Safe Shell Quoting*:
+    - =csdSh=: wraps non-trivial values (containing whitespace, shell metacharacters, quotes, =$= or newlines) in single quotes with ='= escaped as ='\''=; prefixes environment overrides as =VAR='val' cmd ...=.
+    - =csdPwsh=: ALWAYS uses single-quoted PowerShell literals (='val'= with ='= escaped as =''=; newlines encoded via =`n= inside double quotes ONLY if a newline is present and with =$= / =`= / ="= escaped) so =$var= and =$(...)= NEVER execute via PowerShell string interpolation. Environment overrides are emitted in a scoped block (=try { $env:VAR = 'val'; cmd ... } finally { Remove-Item Env:VAR -ErrorAction SilentlyContinue }=) so pasted commands do not leak environment state into subsequent shell invocations.
+  - *Exact Flag Semantics*: formats flags according to =CliArgFormat= (=--flag val=, =--flag=val=, =-Dval=), =acceptsNextWord= (for =cvmOptional=), =refuseFalse= (disabling explicit =--flag=false= in builder controls), =negation= (=--no-flag=), =counted= (=-vvv=), and =afterSeparator= (=-- <args>=).
+  - *Dependency & Side-Effect Diagnostics*:
+    - Emits =conflicts: seq[CliConflictDiagnostic]= whenever =builderValues= activates two parameters in the same =exclusiveGroup= or =conflictsWith= relation, or omits a required peer in =requiresParams=, with one-click pure reducer =resolveConflict(vm, cmdAnchor, keepParam)=.
+    - Evaluates =implies= and =alsoSets= whenever a triggering flag is enabled in =builderValues=, surfacing an =effectiveSideEffects: seq[CliSideEffectNote]= list (e.g., =--release implies --opt=3; --quiet also sets --log-level=error=) so users see effective flag resolution before copying.
+- =envMatrix= — deduplicated per-command table of every environment variable affecting the command (local + inherited), listing variable name, bound CLI flag, config-file key, default value, and explicit precedence chain (=CLI flag > Env var > Config key > Default=).
+- =exitCodeMatrix= — merged command-specific + spec-default exit codes sorted ascending by integer code (=0=, =1=, =2=, ...).
+
+** Deterministic Anchor IDs, Cross-Links, Search, and Hydration
+
+- Anchors are minted exclusively through =isonim/content/anchors.AnchorIdRegistry=:
+  - Command anchor: =cmd-<slug>= (root = =cmd-root=, subcommand =["trace", "export"]= → =cmd-trace-export=).
+  - Parameter anchor: =flag-<cmd-slug>-<param-slug>= (e.g., =flag-trace-export-format=).
+- =cliAnchorIds*(spec: CliReferenceSpec): seq[string]= and =addCliIndexEntries*(index: var Table[string, string]; spec: CliReferenceSpec; routePath: string)= plug directly into =references.checkContentGraph=, enabling =[[cli:ct trace export]]= and =[[cli:ct trace export --format]]= links from any Markdown guide.
+  - *Upstream =isonim= dependency*: requires extending =../isonim/src/isonim/content/markdown.nim= (currently hardcoded to ="[[sym:"=) to parse generalized cross-ref inline prefixes (=sym:=, =cli:=, =rpc:=, =api:=) and adding corresponding =ReferenceIssueKind= variants in =src/core/references.nim= and CSS classes in =src/components/markdown_view.nim=.
+- =PageKind.pkCliReference= is appended to the end of =routes.PageKind= (after =pkTutorial=, preserving all existing ordinals) and defaults to =LayoutKind.lkReference=.
+- *Static MPA Hydration (Strict-CSP Safe)*: =build_site.nim= emits the normalized =CliReferenceSpec= JSON inside an inert =<script type="application/json" class="docs-ref-data" data-ref-kind="cli">= tag (permitted without ='unsafe-inline'= under strict CSP), which =docs_client.nim= hydrates into a live =CliReferenceVM= on mount.
+- *Search & =llms.txt=*: =src/core/llms_txt.nim= dispatches on =PageKind.pkCliReference= to emit clean structured Markdown (command tree, synopses, flag tables, env vars, exit codes) into =llms-full.txt= and per-page =.md= mirrors rather than dumping raw schema JSON.
+
+* Layer 2 Component Contract (=src/components/cli_reference.nim=)
+
+Both =renderCliReference*[R, E](r: R; vm: CliReferenceVM): E= (MockRenderer / browser DOM) and =renderCliReferenceHtml*(vm: CliReferenceVM): string= (SSR string mode) MUST emit byte-for-byte identical initial HTML using =docs-cli-*= classes inside the full-bleed =.docs-ref-layout= grid defined in =metacraft-theme.org=.
+
+** Three-Column Layout Regions
+
+1. *Left Column (=.docs-cli-nav=)*: sticky collapsible command tree with program version chip, primary/secondary tier toggle, and anchor links (=href="#cmd-..."= so every command is directly reachable with zero JS).
+2. *Center Column (=.docs-cli-content=)*: sequential =<section id="cmd-...">=-wrapped command blocks, each containing:
+   - Command header: full command path in monospace, alias chips, stability badge, summary + Markdown long help prose (sanitized via =linkHref= scheme allowlist).
+   - *Live Interactive Synopsis Bar (=.docs-cli-synopsis=)*: monospace command line with live-updated tokens, =sh= / =pwsh= segmented switcher, reset-builder button, copy button, inline =alsoSets= / =implies= effect chips, and conflict alert banner when mutually exclusive flags collide.
+   - *Positionals Table*: ordered by =position=, marking =REQUIRED=, =VARIADIC=, =REST=, or =AFTER --= badges.
+   - *Flag Filter Bar & Grouped Options Table*: instant search input (=.docs-ref-search=, =/= shortcut), scope filter pills (=All=, =Required=, =Local=, =Inherited=, =Env-backed=), interactive builder controls (checkbox for switches, select for closed =choices=, text input for open values, stepper for =counted=, respecting =refuseFalse=), plus semantic badges (=REQUIRED=, =OPTIONAL=, =DEPRECATED=, =MUTUALLY EXCLUSIVE=, =INHERITED=, =ENV=, =CONFIG KEY=, =IMPLIES=, =ALSO SETS=).
+   - *Environment Variables Matrix (=.docs-cli-env-table=)*: variable name, linked flag, config key, precedence badge, default.
+   - *Exit Codes Matrix (=.docs-cli-exit-table=)*: tabular-numeral exit code pill (=EXIT 0=, =EXIT 1=, =EXIT 2=), name, meaning, recovery guidance.
+   - *Retired Spellings Notice*: admonition listing retired flags/subcommands with copyable replacement commands.
+3. *Right Column (=.docs-cli-examples=)*: sticky rail of real-world recipes for the active/in-view command, synchronized with =selectedShell= (=sh= / =pwsh=), copy button per recipe, and optional =Live Output= / =Dry-Run Output= tab switcher.
+
+** Accessibility and Keyboard Navigation
+
+- Command tree uses =role="tree"= / =role="treeitem"= with =aria-expanded= and =aria-current="location"=.
+- Shell switcher and output tabs use WAI-ARIA =tablist= / =tab= / =tabpanel= with =ArrowLeft= / =ArrowRight= roving tabindex.
+- Keyboard shortcuts follow =metacraft-theme.org= arbitration (=Cmd/Ctrl+K= = global search; =/= focuses =.docs-ref-search= flag filter; =Escape= clears/blurs; =j= / =k= moves focus between sibling commands in the tree).
+- Live synopsis conflict messages, =implies= / =alsoSets= notices, and copy confirmations announce via =role="status"= / =aria-live="polite"=.
+
+* Testing Contract
+
+- *Tier 1 (=nim c -r= and =nim js -r=)*: lossless ingestion of =clispec-help/1= (including =hasDefault= distinguishing =null= vs =""=, =acceptsNextWord=, =refuseFalse=, =commandMatching=, omitted optional keys), =clap=, =cli-ref/1=, and malformed JSON; reactive filtering; mutually exclusive conflict detection and =implies= / =alsoSets= propagation; =sh= and =pwsh= injection-safe quoting edge cases (spaces, single/double quotes, =$VAR=, =$(whoami)=, newlines, scoped env vars); anchor deduplication; =TestClock=-driven copy feedback reset.
+- *Tier 2 (=MockRenderer=)*: SSR/DOM byte-for-byte parity test; all visible =#cmd-...= sections present in SSR; interactive flag toggling updates live synopsis DOM; shell toggle switches synopsis + examples; keyboard =/= focuses =.docs-ref-search=.
+- *Tier 3 (SSR/E2E)*: full =pkCliReference= route build with =lkReference= layout, strict-CSP JSON data-island hydration, =[[cli:...]]= cross-link validation, =llms-full.txt= Markdown output, and =isonim-editor= visual review stories registered in =site/design/dtcg_workspace.nim=.

@@ -3,13 +3,14 @@
 * Feature
   :PROPERTIES:
   :status: proposed
-  :origin: developer
+  :origin: agent
+  :authoritative_proposal: true
   :priority: P1
   :complexity: high
-  :depends_on: cross-link-resolution extended-markdown-engine
+  :depends_on: routing-and-state cross-link-resolution extended-markdown-engine metacraft-theme
   :END:
 
-A rustdoc/Sphinx-style generator for programming language APIs that parses source code comments to automatically generate comprehensive documentation for modules, types, and functions.
+A multi-language, Rustdoc/Swift-DocC-class library API reference engine and pure headless ViewModel (=SymbolReferenceVM=) that lowers Nim, Rust, TypeScript, Python, and C/C++ declarations onto one unified Symbol IR with hyperlinked type signatures, trait/protocol/overload grouping, stability and visibility chips, instant type-aware symbol search (=/=), toggleable inline source snippets, and bi-directional "Mentioned In" links.
 
 * Acceptance Criteria
 
@@ -18,5 +19,227 @@ A rustdoc/Sphinx-style generator for programming language APIs that parses sourc
 - [ ] Automatically links type names in signatures to their respective definition pages
 - [ ] Generates a global, alphabetical symbol index with a quick-jump text filter
 - [ ] Supports embedding code examples directly within docstrings using standard markdown
-- [ ] Formats output consistently with the overarching site theme and responsive layout
+- [ ] Formats output consistently with the overarching site theme and responsive layout (=.docs-ref-layout--two-col= under =LayoutKind.lkReference=)
 - [ ] Handles complex generic types and constraints in signature rendering
+- [ ] Lowers Nim, Rust (=rustdoc= JSON), TypeScript (=TypeDoc= JSON), Python (=griffe= JSON), and C/C++ (=clang -Xclang -ast-dump=json= / normalized =clang-doc= JSON) onto one canonical =SymbolModule= IR without crashing on malformed input
+- [ ] Groups inherent methods, trait/protocol implementations, and overloaded signatures cleanly under owner types with deterministic anchor IDs via =AnchorIdRegistry.nextRawId=
+- [ ] Supports keyboard =/= quick-jump search across names, kinds (=fn:parse=), and type signatures (=Vec2 -> float=)
+- [ ] Renders toggleable syntax-highlighted source snippets and bi-directional "Mentioned In" backlinks from narrative guides
+- [ ] Preserves backward compatibility with existing =symbolDisplayName=, =symbolBaseId=, =symbolAnchorIds=, =addSymbolIndexEntries=, and =[[sym:...]]= contracts
+
+* State-of-the-Art Benchmark Synthesis
+
+This upgrade elevates the existing M8 Nim symbol reference (=src/core/nimdoc.nim=, =src/core/symbol_reference_vm.nim=, =src/components/symbol_reference.nim=) to 2025--2026 best-in-class language documentation UX:
+
+- *Rust (=rustdoc=)*: compiler-accurate hyperlinked type signatures, collapsible trait-implementation blocks, inline toggleable source views, stability/unsafe chips, and client-side *type-driven search* (=T -> Option[T]=).
+- *Swift (=Swift-DocC=)*: bi-directional *"Mentioned In"* sections linking back to every narrative guide or tutorial that cites a symbol, plus clean overload grouping.
+- *TypeScript (=TypeDoc=)*: rich generic constraints, conditional/union type formatting, and seamless Markdown docstring rendering (admonitions, tables, tabbed code blocks).
+- *Go (=pkg.go.dev=)*: crisp top-of-page module index, exact source-line permalinks, and minimal cognitive friction for scanning types and receiver methods.
+- *Zig (=autodoc=)*: zero-bloat speed, explicit compile-time/generic parameter transparency, and clean error-set / effect visibility.
+
+* Multi-Language Unified Symbol IR (=src/core/symbol_ir.nim=)
+
+All language frontends compile and run purely on both =nim c= and =nim js= (no C-only compiler APIs, no =std/os=) and emit one tolerant =SymbolIngest(ok: bool, module: SymbolModule, errors: seq[string])=.
+
+** Supported Language Frontends & Format Dispatch
+
+A =pkSymbolReference= route selects its frontend deterministically from file extension and JSON root-key sniffing (with an optional explicit override in frontmatter / route metadata):
+
+| Language | Input Artifact & Detection | Frontend Module | Notable Semantic Extraction |
+|----------+----------------------------+-----------------+-----------------------------|
+| *Nim* | =.nim= source (or =nim jsondoc= JSON carrying ="orig"= + ="entries"=) | =core/nimdoc.nim= (upgraded) | Exported =*= symbols, =##= / =##[ ]##= Markdown docs, generics =[T: SomeFloat]=, pragmas (={.raises, noSideEffect, deprecated, inline.}=), UFCS =ownerType= grouping |
+| *Rust* | =rustdoc --output-format json= (JSON carrying ="format_version"= + ="index"= + ="paths"=; supports =format_version= 33..53, emits clear version diagnostic outside range) | =core/sym_rustdoc.nim= | Crates/modules, structs/enums/traits/type aliases, inherent =impl= blocks, trait =impl= blocks, lifetimes, =unsafe= / =async= / =const= / =#[deprecated]= attributes, source spans |
+| *TypeScript* | =typedoc --json= (JSON carrying ="schemaVersion"= + ="children"=) | =core/sym_typedoc.nim= | Interfaces, classes, type aliases, unions/intersections, generic constraints, overloads, =@deprecated= / =@experimental= / =@internal= TSDoc tags |
+| *Python* | =griffe dump= JSON (JSON carrying ="kind": "module"= + ="members"=) | =core/sym_python.nim= | Modules, classes, methods, dataclasses, type annotations, decorators (=@classmethod=, =@property=, =async def=), Google/NumPy/Sphinx docstrings |
+| *C / C++* | =clang -Xclang -ast-dump=json= (JSON carrying ="kind": "TranslationUnitDecl"=) or portable =sym-cpp/1= JSON (="schema": "sym-cpp/1"=, producible from =clang-doc= / Doxygen XML conversion) | =core/sym_cpp.nim= | Namespaces, structs/classes, templates, function overloads, =constexpr= / =noexcept= / =[[deprecated]]=, header include paths |
+
+** Canonical IR Types & Hyperlinked Signature Tokens
+
+Raw HTML is *never* embedded in Layer 3. Instead, every signature is represented as an ordered =seq[SignatureToken]= so SSR string rendering and Mock/browser DOM rendering emit byte-identical hyperlinked syntax-highlighted signatures:
+
+#+begin_src nim
+type
+  SymbolLang* = enum
+    slNim
+    slRust
+    slTypeScript
+    slPython
+    slCpp
+
+  SymbolKind* = enum
+    skModule
+    skType
+    skStruct
+    skClass
+    skEnum
+    skTrait        ## Rust trait / Swift protocol / TS interface / Nim concept
+    skTypeAlias
+    skFunction     ## Nim proc/func, Rust fn, TS/Py/C++ function
+    skMethod
+    skConstructor
+    skMacro
+    skTemplate
+    skIterator
+    skConverter
+    skConstant
+    skProperty
+    skField
+    skError
+
+  SymbolVisibility* = enum
+    svPublic
+    svProtected
+    svInternal
+    svPrivate
+
+  SymbolBadgeKind* = enum
+    sbDeprecated
+    sbExperimental
+    sbUnsafe
+    sbAsync
+    sbConst        ## const / comptime / constexpr
+    sbPure         ## noSideEffect / pure
+    sbReadOnly
+
+  SignatureTokenKind* = enum
+    stkKeyword
+    stkIdent
+    stkTypeRef     ## hyperlinkable type or trait reference
+    stkGenericParam
+    stkPunctuation
+    stkOperator
+    stkLiteral
+    stkLifetime
+    stkAttribute   ## pragmas, decorators, #[attr]
+    stkWhitespace
+
+  SignatureToken* = object
+    kind*: SignatureTokenKind
+    text*: string
+    targetQuery*: string  ## unresolved symbol name (e.g. "Vec2")
+    resolvedHref*: string ## populated by resolver (internal #sym-..., cross-page, or validated external stdlib URL)
+
+  SymbolParamDoc* = object
+    name*: string
+    typeTokens*: seq[SignatureToken]
+    defaultVal*: string
+    description*: string
+
+  SymbolSourceSnippet* = object
+    filePath*: string     ## repo-relative display path (never host-absolute!)
+    startLine*: int
+    endLine*: int
+    code*: string         ## bounded source slice for inline toggle
+    repoUrl*: string      ## optional external permalink (validated against http:/https: allowlist)
+
+  SymbolMention* = object
+    pageTitle*: string
+    routePath*: string    ## canonical page URL (ending in `/`)
+    sectionTitle*: string ## nearest enclosing H2/H3 heading, or "" if top-level
+
+  TraitImplGroup* = object
+    traitName*: string
+    traitHref*: string
+    forType*: string
+    generics*: string
+    methods*: seq[string] ## anchorIds of implementing methods
+
+  SymbolItem* = object
+    anchorId*: string
+    name*: string
+    displayName*: string
+    qualifiedName*: string
+    overloadSummary*: string ## concise parameter-type summary shown on overload pills
+    kind*: SymbolKind
+    kindLabel*: string    ## language-native label ("proc", "fn", "interface", "def")
+    lang*: SymbolLang
+    visibility*: SymbolVisibility
+    badges*: seq[SymbolBadgeKind]
+    deprecatedSince*: string
+    deprecatedReplacement*: string
+    signature*: string    ## plain-text fallback signature
+    signatureTokens*: seq[SignatureToken]
+    generics*: string
+    params*: seq[SymbolParamDoc]
+    returnTokens*: seq[SignatureToken]
+    returnDoc*: string
+    raisesOrErrors*: seq[string]
+    pragmasOrAttrs*: seq[string]
+    docstringMd*: string  ## rendered through extended-markdown-engine (URL-sanitized)
+    ownerType*: string    ## grouping type name or ""
+    traitName*: string    ## non-empty when inside a trait/protocol impl block
+    source*: SymbolSourceSnippet
+    mentionedIn*: seq[SymbolMention]
+
+  SymbolModule* = object
+    name*: string
+    lang*: SymbolLang
+    version*: string
+    moduleDocMd*: string
+    symbols*: seq[SymbolItem]
+    traitImpls*: seq[TraitImplGroup]
+#+end_src
+
+** Hyperlinked Type Resolution & URL Safety
+
+A pure resolver pass =resolveSignatureLinks*(module: var SymbolModule; localIndex: Table[string, string]; externalRoots: seq[ExternalDocRoot])= fills =SignatureToken.resolvedHref= for every =stkTypeRef=:
+
+1. Exact local module match (=#sym-<Type>=).
+2. Site-wide cross-module index match from =references.nim= (=/api/<other-module>/#sym-<Type>=).
+3. Configured external stdlib / crate documentation mapping (validated against =http:/https:= allowlist; e.g., =std::option::Option= → =https://doc.rust-lang.org/std/option/enum.Option.html=).
+4. Unresolved primitive/unknown types remain styled as =stkTypeRef= spans without dead links.
+
+All Markdown docstrings, =SymbolSourceSnippet.repoUrl=, and =SignatureToken.resolvedHref= values MUST pass through =markdown_view.nim='s URL scheme allowlist (allowing =http:=, =https:=, =mailto:=, root-relative, relative, and =#= fragments; rejecting =javascript:=, =data:=, =vbscript:=) to prevent stored XSS from third-party symbol artifacts.
+
+* Reactive Layer 3 ViewModel Upgrade (=src/core/symbol_reference_vm.nim=)
+
+Preserves =buildSymbolReferenceViewModel(ingest: NimDocIngest; fallbackTitle = "")= for existing callers and adds =SymbolReferenceVM= backed by IsoNim =Signal[T]= / =Memo[T]= (=isonim/core/[signals, computation]=) with zero DOM/CSS/OS imports.
+
+** Reactive State Signals
+
+| Signal | Type | Deterministic SSR Default | Purpose |
+|--------+------+---------------------------+---------|
+| =searchQuery= | =Signal[string]= | =""= | Instant filter supporting name matching, kind prefixes (=fn:parse=, =type:Vec=), and Rustdoc-style type-signature queries (=Vec2 -> float=, =-> Result=) |
+| =kindFilter= | =Signal[set[SymbolKind]]= | ={}= (all kinds) | Multi-select filter pills (Types, Traits/Interfaces, Functions/Procs, Macros, Constants) |
+| =showInternal= | =Signal[bool]= | =false= | Orthogonal visibility filter toggling =svInternal= / =svProtected= symbols (=svPrivate= never rendered) |
+| =showDeprecated= | =Signal[bool]= | =true= | Orthogonal stability filter toggling =sbDeprecated= symbols (visible by default with muted =DEPRECATED= styling; hideable on demand) |
+| =activeSymbolAnchor= | =Signal[string]= | =""= | Active deep-linked symbol (=sym-...=); synced with left-nav =aria-current= |
+| =jumpOpen= | =Signal[bool]= | =false= | Quick-jump palette state triggered by =/= anywhere on the page |
+| =jumpCursor= | =Signal[int]= | =-1= | Keyboard selection index inside the =/= quick-jump list |
+| =expandedSourceIds= | =Signal[HashSet[string]]= | empty | Per-symbol toggle state for inline syntax-highlighted source blocks |
+| =expandedTraitImpls= | =Signal[HashSet[string]]= | empty | Collapsible trait/protocol implementation blocks per owner type |
+| =expandedOverloads= | =Signal[HashSet[string]]= | empty | Expands collapsed overload bundles when a symbol has >1 overload |
+
+** Type-Signature Search Semantics (=scoreSymbolQuery=)
+
+Deterministic pure scorer (same philosophy as =search_vm.nim=, zero corpus-fragile TF-IDF):
+
+- Prefix syntax =<kind>:<term>= (e.g. =trait:Render=, =macro:ui=, =proc:parse=) restricts candidates to matching =SymbolKind=s.
+- Arrow syntax =<inTypes> -> <outType>= matches functions/methods whose parameter =stkTypeRef= tokens contain every token in =<inTypes>= and whose =returnTokens= contain =<outType>=.
+- Plain queries match =displayName=, =qualifiedName=, parameter names, and docstring summary with exact-name > prefix > substring > docstring precedence.
+
+** Deterministic Overload Grouping & Bi-Directional "Mentioned In" Delivery
+
+- *Single Deterministic Anchor Rule*: symbols sharing =(ownerType, name)= are grouped into one overload cluster in navigation with a tabular-numeral count pill (e.g., =3 overloads=), while EVERY individual overload keeps its anchor minted strictly via =AnchorIdRegistry.nextRawId(symbolBaseId(sym))= (=sym-Vec2.add=, =sym-Vec2.add-2=, =sym-Vec2.add-3=), preserving 100% backward compatibility with existing =symbol_reference_vm.nim= and =[[sym:...]]= links. Each overload displays its =overloadSummary= beside the cluster item so readers can pick the exact signature immediately.
+- *Bi-Directional "Mentioned In" Backlink Delivery*:
+  - During site build (=src/core/references.nim=), =symRefSpans= is extended to record the nearest preceding heading text (=sectionTitle=) for every =[[sym:...]]= occurrence in published Markdown pages, producing a reverse map =Table[string, seq[SymbolMention]]= keyed by target =routePath & "#" & anchorId=.
+  - =build_site.nim= injects the target module's mentions slice into =SymbolReferenceVM= during SSG (and into the inert JSON data island for static MPA hydration); single-route SSR (=ssr.nim=) and SPA (=main_web.nim=) accept an optional =mentions: Table[string, seq[SymbolMention]]= map (defaulting to empty when rendering a standalone module outside a full content graph).
+
+* Layer 2 Component, Hydration, and =llms.txt= Contract (=src/components/symbol_reference.nim=)
+
+=renderSymbolReference*[R, E]= and =renderSymbolReferenceHtml*= maintain byte-for-byte parity using =docs-sym-*= classes inside the full-bleed =.docs-ref-layout--two-col= layout under =LayoutKind.lkReference= (see =metacraft-theme.org=; =16.5rem | 1fr= at =1200px--1439px= and =16.5rem | 1fr | 14rem= with an optional right in-page TOC on =≥ 1440px=):
+
+- *Left Column (=.docs-sym-nav=)*: module name + language pill (=Nim= / =Rust= / =TypeScript= / =Python= / =C++=), quick filter input (=.docs-ref-search=, =/= keycap hint), kind filter chips, =Internal= / =Deprecated= toggles, and grouped symbol tree (Types with nested methods & trait impls, Free Functions, Macros/Templates, Constants).
+- *Center Column (=.docs-sym-content=)*:
+  - Module overview rendered via =extended-markdown-engine= (full tables, admonitions, fenced code blocks with copy button).
+  - Per-symbol card (=.docs-sym-entry=): kind pill + monospace display name + stability/visibility chips (=DEPRECATED=, =EXPERIMENTAL=, =UNSAFE=, =ASYNC=, =PURE=) + anchor copy link + =View source= toggle button + external repo permalink.
+  - Hyperlinked syntax-highlighted signature block (=.docs-sym-signature=) where every =stkTypeRef= with a =resolvedHref= renders as an interactive =<a>= with subtle hover underline.
+  - Parameter & Return breakdown tables (tabular-aligned types and defaults), =Raises / Errors= chips, full Markdown docstring body, collapsible inline source drawer (=.docs-sym-source=, backed by =<details>= for zero-JS fallback), collapsible =Trait / Protocol Implementations= blocks, and *"Mentioned In"* backlink chips.
+- *Keyboard Navigation & Static MPA Hydration*: =/= focuses/opens the symbol quick-jump bar per =metacraft-theme.org= arbitration (=Cmd/Ctrl+K= remains global site search), =ArrowUp= / =ArrowDown= / =Enter= navigates results, =Escape= closes, =s= toggles source on the focused symbol card. Static SSG builds emit an inert =<script type="application/json" class="docs-ref-data" data-ref-kind="symbol">= data island (strict-CSP safe) hydrated by =docs_client.nim=.
+- *=llms.txt= Dispatch*: =src/core/llms_txt.nim= dispatches on =PageKind.pkSymbolReference= to emit clean structured Markdown (module overview, signatures, docstrings, parameter tables) into =llms-full.txt= and =.md= mirrors rather than raw =.nim= / JSON artifacts.
+
+* Testing Contract
+
+- *Tier 1 (=nim c -r= and =nim js -r=)*: tolerant ingestion for Nim (=.nim= + =nim jsondoc=), Rust (=rustdoc= JSON v33..53 + out-of-range diagnostic), TypeScript (=TypeDoc= JSON), Python (=griffe= JSON), and C/C++ (Clang JSON / =sym-cpp/1=); hyperlinked =SignatureToken= resolution (local, cross-module, external stdlib, URL-scheme allowlist); deterministic =nextRawId= overload anchoring; type-signature search (=Vec2 -> float= and =proc:len=); orthogonal =showInternal= / =showDeprecated= filters; =Mentioned In= reverse-link assembly with =sectionTitle=; all pre-existing =test_nimdoc_*= and =test_symbol_reference_*= suites remain green.
+- *Tier 2 (=MockRenderer=)*: byte-for-byte SSR/DOM parity; clicking =View source= toggles inline snippet; =/= key opens quick-jump and selects symbol; trait impl collapse/expand; =javascript:= links in docstrings are sanitized.
+- *Tier 3 (SSR/E2E)*: full =pkSymbolReference= route build under =lkReference= / =.docs-ref-layout--two-col=, strict-CSP data-island hydration, =[[sym:...]]= forward and reverse link verification, =llms-full.txt= Markdown output, and =isonim-editor= visual review stories registered in =site/design/dtcg_workspace.nim=.

@@ -3,20 +3,180 @@
 * Feature
   :PROPERTIES:
   :status: proposed
-  :origin: developer
+  :origin: agent
+  :authoritative_proposal: true
   :priority: P1
   :complexity: high
-  :depends_on: routing-and-state theming-and-accessibility
+  :depends_on: routing-and-state cross-link-resolution metacraft-theme
   :END:
 
-A specialized generator module that ingests OpenAPI (Swagger) JSON/YAML specifications and outputs a Stripe-style, three-column API reference complete with request/response schemas and code samples.
+A specialized REST / HTTP (+ SSE) reference generator and headless reactive ViewModel (=ApiReferenceVM=) that ingests OpenAPI v3.0, v3.1, and v3.2 JSON/YAML specifications and renders a Stripe/Scalar-class, three-column API reference complete with interactive expandable JSON Schema trees, polymorphism (=oneOf= / =anyOf=), authentication and error-code matrices, multi-language SDK snippets, Server-Sent Events (SSE) stream timelines, and an opt-in sandboxed Try-It request builder.
 
 * Acceptance Criteria
 
 - [ ] Ingests OpenAPI v3.0+ YAML or JSON specifications at build time without crashing
-- [ ] Renders a strict three-column layout: Left Navigation, Center Prose, Right Code snippets
-- [ ] Automatically generates language-specific code samples (cURL, Python, JS, Go) from schemas
-- [ ] Renders nested JSON schema objects into highly readable, collapsible parameter requirement tables
+- [ ] Renders a strict three-column layout (via =lkReference= / =.docs-ref-layout=): Left Navigation, Center Prose, Right Code snippets
+- [ ] Automatically generates language-specific code samples (cURL, JavaScript, TypeScript, Python, Go, Nim) from schemas
+- [ ] Renders nested JSON schema objects into highly readable, collapsible parameter requirement tables via shared =core/schema_tree_vm.nim=
 - [ ] Right column remains sticky (position: sticky) while scrolling through the center prose
 - [ ] Mobile view elegantly collapses the three columns into a single interleaved vertical feed
 - [ ] HTTP methods (GET, POST, DELETE) are color-coded in navigation and headers
+- [ ] Supports OpenAPI 3.1/3.2 schema constructs (=oneOf= / =anyOf= / =allOf= + =discriminator=, 3.1 type arrays =["string", "null"]=, validation constraints, and 3.2 sequential =text/event-stream= =itemSchema=)
+- [ ] Surfaces per-operation authentication requirements (=securitySchemes= + OAuth scopes) and structured status/error-code matrices with tabular numerals
+- [ ] Preserves full backward compatibility with existing =operationAnchorId=, =operationAnchorIds=, =methodClass=, =schemaTypeLabel=, =buildApiReferenceViewModel=, and =pkApiReference= contracts
+
+* State-of-the-Art Benchmark Synthesis
+
+This upgrade elevates the existing M7 OpenAPI pipeline (=src/core/openapi.nim=, =src/core/api_reference_vm.nim=, =src/components/api_reference.nim=) to 2025--2026 best-in-class REST reference standards:
+
+- *Stripe API Reference*: strict three-column rhythm with sticky dark-surface code/response panel, scannable parameter trees with inline type/constraint pills, and zero-friction language switching persisted across endpoints.
+- *Scalar*: ultra-clean interactive JSON Schema trees with inline constraints (=minLength=, =pattern=, =enum=, =default=), polymorphic =oneOf= / =anyOf= selectors, and native =text/event-stream= (SSE) chunk visualization.
+- *Mintlify & Fern*: tight parity between prose guides, SDK-idiomatic snippets (cURL, JavaScript, TypeScript, Python, Go, Nim), and response-status tabbing (=200= / =201= / =400= / =401= / =429= / =500=).
+- *Redocly*: tag-grouped navigation trees, strict schema validation diagnostics, security-scheme badges, and multi-media-type selectors (=application/json=, =multipart/form-data=, =text/event-stream=).
+
+* OpenAPI 3.0 / 3.1 / 3.2 Ingestion Upgrade (=src/core/openapi.nim=)
+
+Ingestion stays 100% pure and dual-target (=nim c= + =nim js=, using =std/[strutils, json, tables, sets]= and the upgraded typed =SpecNode= YAML/JSON parser described in =rpc-mcp-reference.org=, supporting typed scalars, multiline block scalars =|= / =>=, and quote-aware flow collections). It lowers every schema fragment onto the shared =JsonSchemaNode= IR (=src/core/json_schema_ir.nim=), while preserving tolerant =OpenApiIngest(ok, spec, errors)= error reporting.
+
+** Extended OpenAPI Model Types
+
+#+begin_src nim
+type
+  OpenApiTag* = object
+    name*: string
+    description*: string
+    externalDocsUrl*: string       ## validated against http:/https: allowlist
+
+  OpenApiSecurityKind* = enum
+    oskHttp                        ## Bearer JWT / Basic
+    oskApiKey                      ## header / query / cookie
+    oskOAuth2
+    oskOpenIdConnect
+
+  OpenApiSecurityScheme* = object
+    name*: string
+    kind*: OpenApiSecurityKind
+    scheme*: string                ## e.g. "bearer", "basic"
+    bearerFormat*: string          ## e.g. "JWT"
+    paramName*: string             ## header/query/cookie name for apiKey
+    location*: string              ## "header" | "query" | "cookie"
+    description*: string
+    scopes*: seq[tuple[name: string, description: string]]
+
+  OpenApiSecurityReq* = object
+    ## A single OR-alternative security requirement (all entries within `schemes` are ANDed).
+    schemes*: seq[tuple[schemeName: string, scopes: seq[string]]]
+
+  OpenApiSseEvent* = object
+    eventName*: string             ## SSE `event:` discriminator (or "message")
+    summary*: string
+    retryMs*: int                  ## optional `retry:` hint (-1 if unset)
+    dataSchema*: JsonSchemaNode
+    exampleJson*: string
+
+  OpenApiMediaType* = object
+    contentType*: string           ## application/json, multipart/form-data, text/event-stream
+    schemaNode*: JsonSchemaNode
+    exampleJson*: string
+    sseEvents*: seq[OpenApiSseEvent] ## populated for text/event-stream (OAS 3.2 itemSchema / x-sse-events)
+
+  OpenApiHeaderSpec* = object
+    name*: string                  ## e.g. "Retry-After", "X-Request-Id"
+    description*: string
+    required*: bool
+    schemaNode*: JsonSchemaNode
+
+  ApiTryItRequest* = object
+    httpMethod*: string
+    serverBaseUrl*: string         ## MUST match one of spec.servers (no arbitrary target origins)
+    path*: string
+    pathParams*: seq[tuple[name, val: string]]
+    queryParams*: seq[tuple[name, val: string]]
+    headers*: seq[tuple[name, val: string]]
+    authHeaderName*: string
+    authToken*: string             ## memory-only; never persisted or echoed into default snippets
+    contentType*: string
+    body*: string
+
+  ApiTryItResponse* = object
+    ok*: bool
+    status*: int
+    statusText*: string
+    headers*: seq[tuple[name, val: string]]
+    body*: string
+    durationMs*: int
+    errorMessage*: string          ## CORS / network / timeout error message
+
+  ApiTryItState* = object
+    draft*: ApiTryItRequest
+    loading*: bool
+    requestSeq*: int               ## monotonic counter to drop stale out-of-order responses
+    cancelled*: bool
+    revealSecretsInSnippet*: bool  ## default false (masks authToken as $API_TOKEN)
+    hasResponse*: bool
+    lastResponse*: ApiTryItResponse
+
+  ApiHttpExecutor* = proc(
+    req: ApiTryItRequest;
+    onResult: proc(res: ApiTryItResponse) {.closure.}
+  ) {.closure.}
+#+end_src
+
+** Backward-Compatibility Adapter Strategy
+
+To keep all existing M7 callers and =test_openapi_*= / =test_api_reference_*= suites green without breakage:
+
+- =OpenApiSchema= and =OpenApiRequestBody= remain supported types; every =OpenApiOperation= retains its existing =requestBody= convenience projection (first media type) alongside the new =requestMediaTypes: seq[OpenApiMediaType]=, and =OpenApiResponse= retains =schema: OpenApiSchema= alongside =mediaTypes: seq[OpenApiMediaType]= and =headers: seq[OpenApiHeaderSpec]=.
+- =schemaTypeLabel*(schema: OpenApiSchema): string= remains exported alongside a =JsonSchemaNode= overload.
+- =OpenApiOperation= gains =tags: seq[string]=, =deprecated: bool=, =deprecatedReason: string=, =rateLimitNotes: string=, =securityExplicit: bool=, and =security: seq[OpenApiSecurityReq]=.
+- OpenAPI 3.1 type arrays (=type: ["string", "null"]= → =nullable = true=), =oneOf= / =anyOf= / =allOf= + =discriminator=, =default=, =example= / =examples=, =readOnly= / =writeOnly=, and cycle-safe =$ref= resolution all lower onto =JsonSchemaNode=.
+
+* Reactive Layer 3 ViewModel Upgrade (=src/core/api_reference_vm.nim=)
+
+The existing pure snapshot constructor =buildApiReferenceViewModel(ingest, fallbackTitle)= remains supported for static SSR and existing tests; an interactive reactive wrapper =ApiReferenceVM= layers IsoNim =Signal[T]= / =Memo[T]= (=isonim/core/[signals, computation]=) state cleanly on top with zero DOM/CSS/OS imports.
+
+** Reactive State Signals
+
+| Signal | Type | Deterministic SSR Default | Purpose |
+|--------+------+---------------------------+---------|
+| =activeTag= | =Signal[string]= | =""= (all tags) | Filters left navigation and endpoint feed to a tag group |
+| =endpointQuery= | =Signal[string]= | =""= | Instant filter across HTTP method, path, summary, =operationId=, tag, and parameter names |
+| =activeOperationAnchor= | =Signal[string]= | first operation's anchor (or =""=) | Active deep-linked operation (=operation-<slug>=); drives left-nav =aria-current= and scroll-spy |
+| =selectedSampleLang= | =Signal[ApiSampleLang]= | =aslCurl= | Global snippet language (=aslCurl=, =aslJavaScript=, =aslTypeScript=, =aslPython=, =aslGo=, =aslNim=), persisted via injected storage seam; preserves existing ="curl"=, ="JavaScript"=, ="Python"= labels |
+| =selectedResponseStatus= | =Signal[Table[string, string]]= | first 2xx status per op | Active response tab (=200=, =400=, =429=, ...) in the right-rail response panel |
+| =selectedMediaType= | =Signal[Table[string, string]]= | first media type per op | Switches between =application/json=, =multipart/form-data=, =text/event-stream=, etc. |
+| =expandedSchemaNodes= | =Signal[HashSet[string]]= | top-level object paths | Tracks expanded nested schema paths across request/response trees (shared =schema_tree_vm.resolveSchemaTree(..., schemaAnchorPrefix = "api-schema-")=) |
+| =selectedUnionBranches= | =Signal[Table[string, int]]= | empty (defaults to branch =0=) | Active =oneOf= / =anyOf= variant index per schema path; dynamically updates synthesized request/response JSON samples |
+| =ssePlaybackCursor= | =Signal[Table[string, int]]= | =-1= (all events visible) | Optional SSE timeline replay step per streaming operation, driven by =TestClock= in tests |
+| =tryItState= | =Signal[Table[string, ApiTryItState]]= | empty (disabled unless opted in) | Opt-in interactive request builder state keyed by operation anchor |
+
+** Auth Matrix, Error Matrix, and SSE Stream Viewer
+
+- *Authentication Card*: renders above parameters for each operation, displaying accepted scheme badges (e.g., =BEARER JWT=, =API KEY (X-API-Key)=, =OAUTH2: traces:read=) or =PUBLIC (NO AUTH)= when =securityExplicit == true= and =security.len == 0=.
+- *Structured Error Matrix*: groups all =4xx= / =5xx= responses into a dedicated, scannable table with tabular-numeral status pills, error description, response headers (=Retry-After=, =X-RateLimit-Remaining=), and expandable error-envelope JSON Schema.
+- *SSE Event Stream Viewer*: for any =text/event-stream= operation, the right rail exposes an =SSE Stream= tab displaying ordered wire frames (=event:=, =id:=, =retry:=, syntax-highlighted =data:= JSON), per-event schema links back to the center column, and an optional simulated timeline playback control.
+
+** Optional Sandboxed Try-It Execution Seam & Security Model
+
+Interactive "Try It" is *opt-in per site* (=DocsConfig.enableApiTryIt = false= by default) so static-only deployments ship zero outbound-fetch UI unless explicitly enabled:
+
+- *Async Continuation Seam*: network execution uses =ApiHttpExecutor= (callback/continuation-based so browser =fetch()= Promises map naturally in Layer 4 while Tier-1/2 tests invoke =onResult= synchronously and deterministically). =ApiTryItState.requestSeq= discards stale out-of-order responses if a newer request is dispatched or the user cancels.
+- *Memory-Only Secrets*: =authToken= lives strictly in in-memory =Signal= state and is *never* persisted to =localStorage=, URL query strings, or analytics; synthesized snippets mask it as =$API_TOKEN= unless =revealSecretsInSnippet= is explicitly toggled.
+- *Origin Lock & CSP*: =serverBaseUrl= is restricted to the origins declared in =spec.servers= (preventing arbitrary-URL SSRF or phishing). When =DocsConfig.enableApiTryIt = true= and CSP is enabled (=content-security-policy-manager.org=), the CSP builder appends the declared =spec.servers= origins to =connect-src=.
+- *Browser-Forbidden Headers & CORS*: headers forbidden by the Fetch specification (=Cookie=, =Host=, =Origin=, =Referer=, =Sec-*=, =Proxy-*=) are flagged with an inline explanatory note rather than silently dropped; CORS/network rejections populate =ApiTryItResponse.errorMessage= cleanly.
+
+* Layer 2 Component, Hydration, and Cross-Link Contract (=src/components/api_reference.nim=)
+
+Uses =LayoutKind.lkReference= and the shared three-column =.docs-ref-layout= grid + semantic badge tokens from =metacraft-theme.org= (with legacy =.docs-api-method-*= classes aliased onto =--docs-badge-*= tokens), delegating nested schema rendering to shared =src/components/schema_tree.nim=:
+
+- *Desktop (=≥ 1200px=)*: sticky left tag-grouped nav (method pill + monospace path + deprecated strikethrough + =.docs-ref-search= filter bound to =/=) | center prose, auth card, parameter table, interactive =.docs-schema-tree= request/response schemas with =oneOf= / =anyOf= tabs, and error matrix | sticky right rail containing (1) multi-language request snippet switcher with copy button and (2) response-status / SSE stream viewer card.
+- *Tablet (=900px--1199px=)*: left nav + single right-stacked content/example column.
+- *Mobile (=< 900px=)*: single-column interleaved feed where each operation's request snippet and response/SSE card appear immediately below its parameter/schema documentation.
+- *SSR/DOM Parity & Static MPA Hydration*: =renderApiReference= and =renderApiReferenceHtml= stay byte-for-byte identical; nested schema trees wrap in semantic =<details>= for zero-JS fallback; static SSG builds emit an inert =<script type="application/json" class="docs-ref-data" data-ref-kind="api">= data island (strict-CSP safe) hydrated by =docs_client.nim=.
+- *Cross-Links, Search, =llms.txt=, & XSS Sanitization*: preserves =operationAnchorId= / =operationAnchorIds= / =pkApiReference=; adds =[[api:POST /v1/traces]]= and =[[api:createTrace]]= resolution via the generalized =isonim/content/markdown.nim= cross-ref parser; dispatches =pkApiReference= in =src/core/llms_txt.nim= to emit structured Markdown; sanitizes all Markdown descriptions and =externalDocsUrl= links against the =http:/https:/mailto:= allowlist.
+
+* Testing Contract
+
+- *Tier 1 (=nim c -r= and =nim js -r=)*: OpenAPI 3.0/3.1/3.2 YAML + JSON ingestion (including =oneOf= / =anyOf= + =discriminator=, 3.1 nullable type arrays, =securitySchemes=, =text/event-stream= =itemSchema=, cyclic =$ref=, YAML block scalars); union-branch selection updates cURL/JS/TS/Python/Go/Nim snippets; async =ApiHttpExecutor= continuation seam + stale =requestSeq= drop + credential redaction + origin lock; SSE playback cursor via =TestClock=; all pre-existing =test_openapi_*= and =test_api_reference_*= suites remain green.
+- *Tier 2 (=MockRenderer=)*: byte-for-byte SSR/DOM parity; language switcher, response status tabs, =oneOf= tabs, and endpoint search filter mutate DOM cleanly; keyboard =/= focuses =.docs-ref-search= per =metacraft-theme.org= arbitration.
+- *Tier 3 (SSR/E2E)*: full site build with =pkApiReference= + =lkReference= layout, strict-CSP data-island hydration, =[[api:...]]= link check, =llms-full.txt= Markdown output, and =isonim-editor= visual review stories registered in =site/design/dtcg_workspace.nim=.

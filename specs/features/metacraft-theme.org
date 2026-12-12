@@ -1,0 +1,247 @@
+#+TITLE: Metacraft Theme
+
+* Feature
+  :PROPERTIES:
+  :status: proposed
+  :origin: agent
+  :authoritative_proposal: true
+  :priority: P1
+  :complexity: high
+  :depends_on: theming-and-accessibility static-asset-pipeline
+  :END:
+
+The flagship *10/10 =metacraft= documentation theme* for =isonim-docs=, built directly on Metacraft's W3C DTCG design system (=codetracer-design-system/{brand,alias,mapped,space}/*.json= via =isonim/theming/dtcg= and =core/docs_tokens.nim=). It defines a dark-primary + crisp warm-paper light dual-mode palette with mathematically verified WCAG 2.1 AA/AAA contrast ratios, a precision technical typography scale with tabular numerals, a five-tier surface elevation hierarchy, a unified full-bleed three-column reference layout breakout, a complete semantic badge system covering all four reference types (CLI, Library API, REST/SSE, JSON-RPC/MCP/DAP), an aligned 8-role syntax palette, and an =isonim-editor= live design-review workbench specification for blind visual QA to 10/10.
+
+* Acceptance Criteria
+
+- [ ] Sources every semantic color, surface, border, and badge token from =codetracer-design-system= DTCG leaf primitives (=bkToken= bindings via =isonim/theming/dtcg=) with zero ad-hoc hex drift for primitives present in =brand/brand.json=
+- [ ] Reconciles the four documented divergences in =codetracer-design-system/docs/DESIGN-DIVERGENCES.md= (typography, code font, brand indigo vs. prose blue accent, dark/light canvas)
+- [ ] Passes automated WCAG 2.1 contrast verification across 100% of dark and light token pairs: ≥ 7.0:1 (AAA) for primary reading text and code, ≥ 4.5:1 (AA) for all muted text, links, syntax tokens (on BOTH base code background AND highlighted lines), and semantic badges, ≥ 3.0:1 (AA-UI) for interactive borders and focus rings
+- [ ] Enforces =font-variant-numeric: tabular-nums= across all HTTP status codes, JSON-RPC error codes, CLI exit codes, line numbers, overload counts, and parameter tables
+- [ ] Provides a =routes.LayoutKind.lkReference= / =.docs-frame--reference= breakout and unified responsive three-column reference grid (=.docs-ref-layout= and =.docs-ref-layout--two-col=) so reference pages never nest double sidebars inside =.docs-main=
+- [ ] Upgrades =theme_vm.nim=, =docs_tokens.nim=, =theme_toggle.nim=, and =docs_client.nim= for dark-primary defaults, true 3-state =light / dark / system= preference without clobbering OS tracking, and zero-FOUC =[data-density]= restoration
+- [ ] Fixes filed design-system syntax defects (=current-line= vs. =comment= collision and missing distinct =operator= role) across both dark and light code surfaces, paired with the upstream =isonim/content/highlight.nim= 9-token extension
+- [ ] Specifies the =isonim-editor= story workspace (=site/design/dtcg_workspace.nim=), =dtcg_writeback.nim= =bkToken= patching, and =review-prompt@v2= blind visual QA rubric for gating all reference screens to 10/10
+
+* Design Identity & DTCG Reconciliation
+
+Metacraft's technical documentation bridges deep systems engineering tools (CodeTracer, IsoNim, Repro, =nim-cli-spec=) and modern agentic developer workflows. The =metacraft= theme resolves the four divergences recorded in =codetracer-design-system/docs/DESIGN-DIVERGENCES.md= into a single authoritative system:
+
+| # | Dimension | Legacy WebFlow Docs | Brand DTCG Leaf Token | =metacraft= 10/10 Resolution |
+|---+-----------+---------------------+-----------------------+------------------------------|
+| 1 | Display & UI Font | =Geist= | =type.fontFamily.Space Grotesk.style.Sans= (="Space Grotesk"=) | *Space Grotesk* for display titles/section headings + *Inter* (with =Geist= fallback) for high-density body prose and tables. Because CSS font-family stacks combine multi-family fallbacks (and =Inter= / =Geist= are docs-specific fonts absent from =brand.json=), =--docs-font-*= bindings remain explicit =bkLiteral= entries |
+| 2 | Monospace Font | generic =monospace= | =type.fontFamily.Space Mono.style.Mono= (="Space Mono"=); note =type.fontFamily.JetBrains.style.JetBrains= resolves to ="JetBrains"= | *JetBrains Mono* (self-hosted =woff2=, bound as =bkLiteral=, ligatures disabled in flags/signatures via =font-variant-ligatures: none= so =--=, =!==, =->= remain unambiguous) |
+| 3 | Accent & Links | blue =#4168cc= | =colors.brand.600= (→ =colors.indigo.600= =#4f46e5=) | *Brand Indigo* (=colors.indigo.600= / =colors.indigo.300= dark; =colors.indigo.700= light) for active chrome, nav rails, primary CTAs, and focus selection; *Crisp Blue* (=colors.blue.300= dark; =colors.blue.700= light) for inline prose hyperlinks; =colors.red.brand= (=#ff3300=) reserved strictly for the brand mark |
+| 4 | Canvas (Dark / Light) | =#161719= / =#f0eeea= | =colors.grey.950= / =colors.clay.50=–=100= | *Dark Primary* snapped to exact =colors.grey.950= (=#161616=); *Crisp Light* anchored on archival warm paper =colors.clay.50= (=#f8f6f2=) with =colors.clay.100= (=#f0eeea=) secondary panels and pure =colors.base.white= (=#ffffff=) elevated cards |
+
+Note on token authoring discipline: any new primitive needed by docs must be proposed in Figma and exported through =codetracer-design-system/scripts/export-tokens.mjs=; =codetracer-design-system/docs/codetracer-docs.tokens.json= remains the single consumer-loaded =DocsTokenLayer= consumed via =metacraft_docs_theme.nim=.
+
+* Color Ramps & WCAG 2.1 Contrast Verification
+
+Every ratio below is computed directly from WCAG 2.1 relative luminance against its exact target surface. All =bkToken= keys resolve against leaf entries in =codetracer-design-system/brand/brand.json=.
+
+** Core Surface, Text, Accent, and Border Tokens
+
+| CSS Custom Property | Dark DTCG Leaf Token (=Hex=) | Light DTCG Leaf Token (=Hex=) | Verified Contrast (Dark / Light) | WCAG Grade |
+|---------------------+------------------------------+-------------------------------+----------------------------------+------------|
+| =--docs-bg= (S0 canvas) | =colors.grey.950= (=#161616=) | =colors.clay.50= (=#f8f6f2=) | — (base canvas) | — |
+| =--docs-bg-panel= (S1 sidebar/rail) | =colors.grey.900= (=#1b1b1b=) | =colors.clay.100= (=#f0eeea=) | — (S1 surface) | — |
+| =--docs-bg-raised= (S2 card/hover) | =colors.grey.850= (=#202020=) | =colors.base.white= (=#ffffff=) | — (S2 surface) | — |
+| =--docs-bg-elevated= (S3 popover/modal) | =colors.grey.700= (=#282828=) | =colors.base.white= (=#ffffff=) | — (S3 + shadow) | — |
+| =--docs-code-bg= (S-1 recessed code) | =colors.grey.1000= (=#101010=) | =colors.slate.50= (=#f8fafc=) | — (code well) | — |
+| =--docs-code-inline-bg= | =colors.grey.800= (=#242424=) | =colors.clay.150= (=#e6e2db=) | — (inline chip) | — |
+| =--docs-fg= (primary text) | =colors.grey.50= (=#f3f3f3=) | =colors.grey.1000= (=#101010=) | 16.31:1 on S0 / 17.63:1 on S0 | AAA / AAA |
+| =--docs-fg-secondary= | =colors.grey.150= (=#c8c8c8=) | =colors.clay.950= (=#272522=) | 10.82:1 on S0 / 14.16:1 on S0 | AAA / AAA |
+| =--docs-fg-muted= | =colors.grey.250= (=#a2a2a2=) | =colors.clay.800= (=#5d5951=) | 7.09:1 on S0 (6.38 on S2) / 6.46:1 on S0 (6.01 on S1) | AAA–AA / AA |
+| =--docs-code-fg= | =colors.grey.50= (=#f3f3f3=) | =colors.grey.1000= (=#101010=) | 17.15:1 on code / 18.19:1 on code | AAA / AAA |
+| =--docs-accent= (brand chrome/CTA) | =colors.indigo.300= (=#a5b4fc=) | =colors.indigo.700= (=#4338ca=) | 9.08:1 on S0 / 7.32:1 on S0 | AAA / AAA |
+| =--docs-accent-fill= (solid button) | =colors.indigo.600= (=#4f46e5=) | =colors.indigo.700= (=#4338ca=) | 5.67:1 w/ =grey.50= / 7.90:1 w/ =#ffffff= | AA / AAA |
+| =--docs-accent-fg= (text on accent fill) | =colors.grey.50= (=#f3f3f3=) | =colors.base.white= (=#ffffff=) | 5.67:1 / 7.90:1 on =--docs-accent-fill= | AA / AAA |
+| =--docs-link= (inline prose link) | =colors.blue.300= (=#93c5fd=) | =colors.blue.700= (=#1d4ed8=) | 10.04:1 on S0 / 6.21:1 on S0 | AAA / AA |
+| =--docs-focus-ring= | =colors.blue.400= (=#60a5fa=) | =colors.blue.600= (=#2563eb=) | 7.12:1 on S0 / 4.79:1 on S0 | AAA / AA |
+| =--docs-border= (hairline divider) | =colors.grey.650= (=#333333=) | =colors.clay.200= (=#dbd6cc=) | structural divider (non-essential) | — |
+| =--docs-border-strong= (control outline) | =colors.grey.400= (=#727272=) | =colors.clay.650= (=#847e71=) | 3.76:1 on S0 / 3.74:1 on S0 | AA-UI / AA-UI |
+| =--docs-border-interactive= (input/tab) | =colors.grey.350= (=#818181=) | =colors.clay.700= (=#7a756a=) | 4.42:1 on S1 / 3.96:1 on S1 | AA-UI / AA-UI |
+
+** Legacy =--docs-*= Token Continuity
+
+Existing =assets/style.css= consumers continue to resolve without breakage:
+
+- =--docs-input-bg= aliases =--docs-bg-raised= (=colors.grey.850= dark / =colors.base.white= light).
+- =--docs-shadow= remains a =bkLiteral= (=0 14px 40px rgba(0, 0, 0, 0.55)= dark / =0 14px 40px rgba(0, 0, 0, 0.13)= light).
+- =--docs-space-1=..=--docs-space-8=, =--docs-radius-*=, and =--docs-admonition-*= remain populated in =codetracer-docs.tokens.json=.
+- Legacy =.docs-api-method-get=..=.docs-api-method-delete= rules in =assets/style.css= alias directly onto the new =--docs-badge-get-*=..=--docs-badge-delete-*= foreground, background, and border tokens so existing OpenAPI HTML gains the upgraded pill contrast automatically.
+
+** Surface Elevation Hierarchy & Density Pipeline Upgrades
+
+The theme establishes a clear five-step luminance hierarchy:
+
+1. *S-1 Recessed Code Well (=--docs-code-bg=)*: code blocks, live CLI synopses, wire-frame JSON payloads, sticky API snippet cards.
+2. *S0 Base Canvas (=--docs-bg=)*: page reading ground.
+3. *S1 Structural Panel (=--docs-bg-panel=)*: sticky left navigation sidebar, table headers, collapsible schema-tree headers.
+4. *S2 Interactive Card / Control (=--docs-bg-raised=)*: inputs, active nav row, parameter cards, segmented tab tracks, example drawers.
+5. *S3 Overlay / Popover (=--docs-bg-elevated= + =--docs-shadow=)*: =/= command/symbol jump modal, search results popover, tooltips, image lightbox controls.
+
+To support =[data-density="compact" | "comfortable" | "spacious"]= from =codetracer-design-system/space/space.json=, four concrete framework upgrades are required:
+
+1. *=isonim/theming/dtcg.nim= (upstream)*: extend DTCG parsing so =$extensions.modes= maps are extracted onto =ResolvedToken.modes: Table[string, string]= instead of being discarded by the generic =$=-key skip, and add =resolveMode(ts, key, mode)=.
+2. *=codetracer-design-system/nim/metacraft_docs_theme.nim=*: include =dsRoot / "space" / "space.json"= in =designSystemTokens()=.
+3. *=src/core/docs_tokens.nim=*: add an optional =densityVars= table on =DocsTokenLayer= with explicit unit conversion (appending =px= to =$type: "number"= values from =space.json= such as =padding.panel=, =padding.card=, =padding.control-horizontal=, =padding.control-vertical=, =gap.card=, =gap.control=, =border.border radius.card=) and emit =:root= (default =comfortable=), =[data-density="compact"]=, and =[data-density="spacious"]= blocks in =emitTokensCss=.
+4. *=src/components/theme_toggle.nim=*: extend =themeBootstrapScriptBody= to restore =data-density= from =localStorage["isonim-docs-density"]= before first paint alongside =data-theme= (zero FOUC).
+
+** Dark-Primary Default & True 3-State Theme Toggle
+
+To fulfill dark-primary presentation and =light / dark / system= preference without clobbering OS tracking:
+
+1. *=src/core/theme_vm.nim=*: introduce =ThemePreference* = enum tpSystem, tpLight, tpDark= alongside resolved =Theme* = enum thLight, thDark=. When =defaultTheme = thDark= (the =metacraft= theme default), =resolveInitialTheme("", prefersDark = false, defaultTheme = thDark)= resolves to =thDark= unless the user explicitly sets =tpLight= or OS reports =(prefers-color-scheme: light)= under =tpSystem=.
+2. *=src/core/docs_tokens.nim=*: add =defaultMode: Theme = thLight= to =emitTokensCss(layer, ts, defaultMode = thLight)=. When =defaultMode == thDark=, =:root= emits the dark block, =[data-theme="light"]= and =@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) }= emit the light block—guaranteeing zero-JS and strict-CSP users receive dark primary by default. Existing callers using the default argument keep byte-identical output.
+3. *=src/docs_client.nim=*: stop writing =localStorage["isonim-docs-theme"]= unconditionally on page mount; persist ONLY on explicit user toggle (=light= / =dark= / remove key for =system=), so =tpSystem= continues tracking OS color-scheme changes across reloads.
+
+* Typography Scale & Tabular Numerals
+
+** Font Stacks
+
+- =--docs-font-display=: ="Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif= (H1/H2/hero/section display headings).
+- =--docs-font-sans=: ="Inter", "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif= (body prose, tables, navigation, descriptions).
+- =--docs-font-mono=: ="JetBrains Mono", "Fira Mono", ui-monospace, SFMono-Regular, Menlo, monospace= (code blocks, CLI flags, type signatures, JSON keys, paths, status/error codes).
+
+** Modular Scale
+
+| Role | CSS Token | Size | Weight | Line Height | Tracking | Font Family |
+|------+-----------+------+--------+-------------+----------+-------------|
+| Hero Display | =--docs-type-hero= | =2.5rem= (40px) | 700 | 1.15 | =-0.03em= | Display |
+| Page H1 | =--docs-type-h1= | =1.875rem= (30px) | 600 | 1.2 | =-0.025em= | Display |
+| Section H2 | =--docs-type-h2= | =1.375rem= (22px) | 600 | 1.25 | =-0.015em= | Display |
+| Subsection H3 | =--docs-type-h3= | =1.125rem= (18px) | 600 | 1.3 | =-0.01em= | Display |
+| Body Prose | =--docs-type-body= | =0.96875rem= (15.5px) | 400 | 1.65 | =-0.006em= | Sans |
+| Dense Table / Nav | =--docs-type-sm= | =0.84375rem= (13.5px) | 400 / 500 | 1.45 | =0= | Sans |
+| Code & Signatures | =--docs-type-code= | =0.84375rem= (13.5px) | 400 | 1.55 | =0= | Mono |
+| Badges & Section Eyebrows | =--docs-type-micro= | =0.71875rem= (11.5px) | 700 | 1.1 | =+0.04em= | Mono / Sans |
+
+** Precision Technical Typography Rules
+
+- *Tabular Numerals (Mandatory)*: =font-variant-numeric: tabular-nums= MUST be applied to all HTTP status codes (=200=, =429=), JSON-RPC error codes (=-32602=), CLI exit codes (=0=, =1=, =2=), source line numbers, parameter counts, overload counts, and numeric schema constraints (=minLength=, =maximum=).
+- *No Ambiguous Ligatures in Reference Tokens*: =font-variant-ligatures: none= MUST be applied to CLI flags (=--output=), type signatures (=a -> b=, =a != b=), and JSON keys so every ASCII character copies and reads literally.
+- *Optimal Measure*: narrative prose caps at =46rem= (~70--74ch); reference center columns expand up to =52rem= to house nested schema trees without cramped wrapping.
+
+* Reference Layout Breakout & Three-Column Grid
+
+Existing =api_reference_page.nim= and =symbol_reference_page.nim= render inside =.docs-main= (which sits in column 2 of =.docs-frame= with =max-width: 50rem= beside the site's 20rem sidebar and 15rem TOC). Nesting a three-column reference layout inside =.docs-main= would produce double sidebars and crush the center column.
+
+** Full-Bleed Reference Frame (=routes.LayoutKind.lkReference=)
+
+- Append =lkReference= to =routes.LayoutKind= (preserving =lkDefault= at ordinal 0).
+- Routes of kind =pkApiReference=, =pkCliReference=, =pkRpcReference=, and =pkSymbolReference= default to =lkReference= (unless overridden by site config).
+- =src/components/shell.nim= renders =.docs-frame.docs-frame--reference=, which keeps the sticky 54px =.docs-header= (with top-level site nav + global search + breadcrumbs) and suppresses the site's prose =.docs-nav-sidebar=, right =.docs-nav-toc=, and =50rem= =.docs-main= width cap so =.docs-ref-layout= owns the full =96rem= max-width viewport cleanly beneath the header.
+
+** Responsive Reference Grid Breakpoints
+
+| Viewport Breakpoint | Grid Columns (=.docs-ref-layout=) | Left Nav (=.docs-ref-nav=) | Center Reference (=.docs-ref-main=) | Right Rail (=.docs-ref-rail=) |
+|---------------------+-----------------------------------+----------------------------+-------------------------------------+-------------------------------|
+| *Desktop XL (=≥ 1440px=)* | =16.5rem minmax(0, 1fr) minmax(24rem, 30rem)= | Sticky under 54px header, independent scroll, =1px= right divider | Fluid up to =52rem=, generous =2.5rem= horizontal breathing room | Sticky under 54px header, houses code/wire/example cards & SSE viewer |
+| *Desktop (=1200px--1439px=)* | =15rem minmax(0, 1fr) 24rem= | Sticky, compact row padding | Fluid, schema trees stay readable | Sticky right rail |
+| *Tablet (=900px--1199px=)* | =14.5rem minmax(0, 1fr)= | Sticky left nav | Center prose + interleaved code/example card per operation/command/method | Collapsed inline beneath each center section |
+| *Mobile (=< 900px=)* | =minmax(0, 1fr)= | Collapses into accessible slide-out drawer (=< 768px=) with sticky top jump bar | Full-width single-column interleaved feed; wide tables scroll horizontally | Interleaved directly beneath each operation/command/method |
+
+Library API pages (=pkSymbolReference=) use =.docs-ref-layout--two-col= (=16.5rem minmax(0, 1fr)= at =1200px--1439px=, =16.5rem minmax(0, 1fr) 14rem= with an optional right in-page symbol TOC on =≥ 1440px=) so wide generic type signatures never clip horizontally.
+
+** Keyboard Shortcut Arbitration (=docs_client.nim=)
+
+- =Cmd/Ctrl+K= ALWAYS opens the global site search box (=#docs-search-input=).
+- Pressing =/= focuses the local reference filter/quick-jump input (=.docs-ref-search=) whenever one is mounted on the active page; otherwise =docs_client.nim= retains its existing behavior of focusing =#docs-search-input=. All shortcuts are suppressed while focus is inside an =<input>=, =<textarea>=, =<select>=, or =[contenteditable]= element.
+
+* Semantic Badge Token Matrix
+
+Every badge pairs a tinted pill background, a high-contrast foreground (*all text ≥ 5.28:1*, exceeding WCAG AA 4.5:1), and a subtle =1px= semantic border (=*.700= dark / =*.300= light, or =grey.550= / =clay.300= for neutral pills). Color is NEVER the sole carrier of meaning—every pill renders explicit uppercase monospace text.
+
+| Badge Semantic | CSS Class | Dark FG / BG / Border (DTCG) | Dark Contrast | Light FG / BG / Border (DTCG) | Light Contrast |
+|----------------+-----------+------------------------------+---------------+-------------------------------+----------------|
+| =GET= | =.docs-badge-get= | =green.300= / =green.900= / =green.700= (=#86efac= / =#14532d=) | 6.49:1 | =green.800= / =green.100= / =green.300= (=#166534= / =#dcfce7=) | 6.49:1 |
+| =POST= | =.docs-badge-post= | =blue.300= / =blue.900= / =blue.700= (=#93c5fd= / =#1e3a8a=) | 5.74:1 | =blue.800= / =blue.100= / =blue.300= (=#1e40af= / =#dbeafe=) | 7.15:1 |
+| =PUT= | =.docs-badge-put= | =amber.300= / =amber.900= / =amber.700= (=#fcd34d= / =#78350f=) | 6.29:1 | =amber.800= / =amber.100= / =amber.300= (=#92400e= / =#fef3c7=) | 6.37:1 |
+| =PATCH= | =.docs-badge-patch= | =violet.300= / =violet.900= / =violet.700= (=#c4b5fd= / =#4c1d95=) | 5.93:1 | =violet.800= / =violet.100= / =violet.300= (=#5b21b6= / =#ede9fe=) | 7.57:1 |
+| =DELETE= | =.docs-badge-delete= | =red.300= / =red.900= / =red.700= (=#fca5a5= / =#7f1d1d=) | 5.28:1 | =red.800= / =red.100= / =red.300= (=#991b1b= / =#fee2e2=) | 6.80:1 |
+| =REQUIRED= / =DESTRUCTIVE= | =.docs-badge-required= | =red.300= / =red.900= / =red.700= (=#fca5a5= / =#7f1d1d=) | 5.28:1 | =red.800= / =red.100= / =red.300= (=#991b1b= / =#fee2e2=) | 6.80:1 |
+| =OPTIONAL= / =INHERITED= | =.docs-badge-optional= | =grey.150= / =grey.700= / =grey.550= (=#c8c8c8= / =#282828=) | 8.81:1 | =clay.850= / =clay.150= / =clay.300= (=#4e4b45= / =#e6e2db=) | 6.73:1 |
+| =DEPRECATED= / =MUTUALLY EXCLUSIVE= | =.docs-badge-deprecated= | =amber.300= / =amber.900= / =amber.700= (=#fcd34d= / =#78350f=) | 6.29:1 | =amber.800= / =amber.100= / =amber.300= (=#92400e= / =#fef3c7=) | 6.37:1 |
+| =EXPERIMENTAL= / =UNSAFE= | =.docs-badge-experimental= | =orange.300= / =orange.900= / =orange.700= (=#fdba74= / =#7c2d12=) | 5.56:1 | =orange.800= / =orange.100= / =orange.300= (=#9a3412= / =#ffedd5=) | 6.38:1 |
+| =MCP TOOL= / =SSE STREAM= | =.docs-badge-mcp-tool= | =cyan.300= / =cyan.900= / =cyan.700= (=#67e8f9= / =#164e63=) | 6.29:1 | =cyan.800= / =cyan.100= / =cyan.300= (=#155e75= / =#cffafe=) | 6.49:1 |
+| =CLIENT→SERVER= | =.docs-badge-dir-c2s= | =indigo.300= / =indigo.900= / =indigo.700= (=#a5b4fc= / =#312e81=) | 5.73:1 | =indigo.800= / =indigo.100= / =indigo.300= (=#3730a3= / =#e0e7ff=) | 8.06:1 |
+| =SERVER→CLIENT= | =.docs-badge-dir-s2c= | =cyan.300= / =cyan.900= / =cyan.700= (=#67e8f9= / =#164e63=) | 6.29:1 | =cyan.800= / =cyan.100= / =cyan.300= (=#155e75= / =#cffafe=) | 6.49:1 |
+| =NOTIFICATION= / =EVENT= | =.docs-badge-notification= | =violet.300= / =violet.900= / =violet.700= (=#c4b5fd= / =#4c1d95=) | 5.93:1 | =violet.800= / =violet.100= / =violet.300= (=#5b21b6= / =#ede9fe=) | 7.57:1 |
+| =EXIT 0= (success) | =.docs-badge-exit-0= | =green.300= / =green.900= / =green.700= (=#86efac= / =#14532d=) | 6.49:1 | =green.800= / =green.100= / =green.300= (=#166534= / =#dcfce7=) | 6.49:1 |
+| =EXIT 1= (runtime error) | =.docs-badge-exit-1= | =red.300= / =red.900= / =red.700= (=#fca5a5= / =#7f1d1d=) | 5.28:1 | =red.800= / =red.100= / =red.300= (=#991b1b= / =#fee2e2=) | 6.80:1 |
+| =EXIT 2= (usage error) | =.docs-badge-exit-2= | =amber.300= / =amber.900= / =amber.700= (=#fcd34d= / =#78350f=) | 6.29:1 | =amber.800= / =amber.100= / =amber.300= (=#92400e= / =#fef3c7=) | 6.37:1 |
+
+* Syntax-Highlighting Palette Alignment
+
+To eliminate the filed =codetracer-design-system= defects (=colors/editor/syntax/current-line= colliding 1.0:1 with =comment=, missing distinct operator role, and Light-mode contrast failures), the =metacraft= docs theme defines 8 visually distinct syntax roles (+ plain) verified against BOTH base =--docs-code-bg= (=#101010= dark, =#f8fafc= light) AND composited =--docs-code-line-highlight= (=#202130= dark, =#eaecfa= light):
+
+| Syntax Role | CSS Token | Dark DTCG Token (=Hex=) | Dark (Base / Highlight) | Light DTCG Token (=Hex=) | Light (Base / Highlight) |
+|-------------+-----------+-------------------------+-------------------------+--------------------------+--------------------------|
+| Plain / Identifier | =--docs-code-fg= | =colors.grey.50= (=#f3f3f3=) | 17.15:1 / 14.32:1 (AAA) | =colors.grey.1000= (=#101010=) | 18.19:1 / 16.20:1 (AAA) |
+| Keyword | =--docs-tok-keyword= | =colors.violet.300= (=#c4b5fd=) | 10.31:1 / 8.61:1 (AAA) | =colors.violet.700= (=#6d28d9=) | 6.79:1 / 6.05:1 (AA) |
+| String / Literal | =--docs-tok-string= | =colors.green.300= (=#86efac=) | 13.55:1 / 11.32:1 (AAA) | =colors.green.800= (=#166534=) | 6.81:1 / 6.07:1 (AA) |
+| Number / Constant | =--docs-tok-number= | =colors.blue.300= (=#93c5fd=) | 10.55:1 / 8.81:1 (AAA) | =colors.blue.700= (=#1d4ed8=) | 6.41:1 / 5.71:1 (AA) |
+| Type / Trait / Tag | =--docs-tok-type= | =colors.cyan.300= (=#67e8f9=) | 13.13:1 / 10.96:1 (AAA) | =colors.cyan.800= (=#155e75=) | 6.95:1 / 6.19:1 (AA) |
+| Function / Method | =--docs-tok-function= | =colors.green.400= (=#4ade80=) | 10.92:1 / 9.12:1 (AAA) | =colors.indigo.700= (=#4338ca=) | 7.55:1 / 6.73:1 (AAA–AA) |
+| Parameter / Flag | =--docs-tok-parameter= | =colors.orange.300= (=#fdba74=) | 11.28:1 / 9.42:1 (AAA) | =colors.orange.800= (=#9a3412=) | 6.98:1 / 6.22:1 (AA) |
+| Operator / Punctuation | =--docs-tok-operator= | =colors.grey.150= (=#c8c8c8=) | 11.37:1 / 9.50:1 (AAA) | =colors.slate.700= (=#334155=) | 9.90:1 / 8.81:1 (AAA) |
+| Comment (italic) | =--docs-tok-comment= | =colors.grey.300= (=#919191=) | 6.04:1 / 5.04:1 (AA) | =colors.slate.600= (=#475569=) | 7.24:1 / 6.45:1 (AAA–AA) |
+| Highlighted Line BG | =--docs-code-line-highlight= | =rgba(129, 140, 248, 0.14)= (→ =#202130=) | all 9 roles ≥ 5.04:1 | =rgba(79, 70, 229, 0.08)= (→ =#eaecfa=) | all 9 roles ≥ 5.71:1 |
+
+** Upstream =isonim/content/highlight.nim= Extension
+
+Currently =../isonim/src/isonim/content/highlight.nim= emits 5 =TokenKind= values (=tkPlain=, =tkKeyword=, =tkString=, =tkComment=, =tkNumber=) across 4 languages (=nim=, =bash/sh=, =json=, =typescript/js=). Realizing the 8-role palette requires an upstream =isonim= extension:
+
+- Extend =TokenKind= with =tkType=, =tkFunction=, =tkParameter=, and =tkOperator= (emitting =.tok-type=, =.tok-function=, =.tok-parameter=, =.tok-operator=).
+- Add lightweight dual-target lexical tokenizers for =pwsh=, =python=, =go=, =rust=, and =cpp= (preserving graceful =tkPlain= fallback for unknown languages).
+
+* =isonim-editor= Live Design-Review Workbench Specification
+
+The =metacraft= theme and every reference ViewModel integrate directly into =isonim-docs='s existing design editor workspace (=site/design/dtcg_workspace.nim=, =site/design/main.nim=, =site/design/serve.nim=, =site/design/dtcg_writeback.nim=) using =isonim/editor/types= (=EditorWorkspace=, =StoryGroup=, =StoryItem=, =StoryRef=).
+
+** Story Workspace Registration (=site/design/dtcg_workspace.nim=)
+
+=docsStoryGroups(): seq[StoryGroup]= exposes five storyboard groups (with per-VM stories supplied by each respective reference feature as it lands):
+
+1. *Foundations — Metacraft Theme Specimen*: full color ramp swatches, dark/light contrast matrix, typography scale with tabular-numeral alignment test, all 16 semantic badges, and 9-token syntax code blocks (with highlighted lines).
+2. *CLI Reference (=CliReferenceVM=)*: Root & Subcommand Tree, Interactive Builder Active (=sh= vs. =pwsh=), Mutually Exclusive Conflict Alert, Exit Codes & Retired Migration, Malformed Schema Error State.
+3. *RPC / MCP / DAP Reference (=RpcMcpReferenceVM=)*: MCP Tools Catalog (with HITL/destructive chips), Polymorphic =oneOf= Union Switcher (with discriminator highlight & live-synced wire JSON), Notification & DAP Event Entry, Error Code Catalog & Nested Data Schema.
+4. *REST / OpenAPI + SSE Reference (=ApiReferenceVM=)*: 3-Column CRUD Operation (auth card + nested schema + multi-language tabs), SSE Event Stream Viewer, Error Matrix & Rate-Limit Headers.
+5. *Library API Reference (=SymbolReferenceVM=)*: Multi-Language Module (Nim + Rust + TS hyperlinked generics & trait impls), Type-Signature Quick Jump (=/=), Inline Source Expanded & Mentioned In Backlinks.
+
+** Live Token Editing & Writeback Loop (C Server ↔ JS Client)
+
+- The C-target design server (=site/design/serve.nim= / =site/src/dev.nim=) reads =codetracer-design-system/docs/codetracer-docs.tokens.json= on disk via =docsTokensCssLive()= and serves updated token CSS to the =nim js=-compiled browser editor (=site/design/main.nim=).
+- Saving an edit posts to =POST /__isonim_save=, where =site/design/dtcg_writeback.nim= MUST be upgraded to patch BOTH ={"literal": "..."}= AND ={"token": "dotted.key"}= bindings (validating that any new =token= key resolves in =designSystemTokens()= before writing to disk).
+- An automated pre-capture contrast gate parses the resolved token CSS and fails immediately if any pair drops below its declared WCAG 2.1 AA/AAA threshold.
+
+** Capture Matrix & Blind Visual QA Rubric (=review-prompt@v2=)
+
+Each design-review run captures deterministic PNGs across the 2 × 3 × 2 matrix:
+
+- *2 Themes*: =dark= (primary) and =light= (warm archival paper).
+- *3 Viewports*: =1440x900= (Desktop XL 3-col), =1024x768= (Tablet 2-col), =390x844= (Mobile 1-col interleaved).
+- *2 Densities*: =comfortable= (default) and =compact= (dense reference tables).
+
+Because =isonim/editor/design_review/brief_format.nim= currently models =captureViewports= without separate =themes= or =densities= fields, each matrix cell is addressed deterministically via canonical preview IDs (=<story-slug>--<theme>--<density>--<viewport>=) in =coversPreviews=, with the capture harness applying =[data-theme]= and =[data-density]= attributes before snapshotting. In addition, =isonim/editor/design_review/reviewer_output.nim= MUST be extended to decode the =defects[].prescription= field mandated by =isonim/prompts/design_review/reviewer_prompt.template= (=review-prompt@v2=, =reviewerSchemaVersion: 1=).
+
+Captures are scored by an independent blind reviewer across six 1--10 dimensions (weights summing to =1.00=):
+
+| Dimension ID | Weight | 10/10 Sign-Off Criteria |
+|--------------+--------+-------------------------|
+| =visual-hierarchy= | 0.20 | Instant 3-second scannability of command/endpoint/method, badges, and primary action across all 3 columns |
+| =typography-and-rhythm= | 0.20 | Crisp Display/Sans/Mono separation, vertical rhythm, aligned tabular numerals, zero awkward wrapping or orphaned headings |
+| =color-and-contrast= | 0.20 | Verified WCAG AA/AAA contrast, cohesive brand indigo/blue/clay/grey harmony, zero visual fatigue in dark or light mode |
+| =information-density= | 0.15 | High signal-to-noise ratio for deeply nested schemas and flag tables without crowding or wasted whitespace |
+| =interactive-clarity= | 0.15 | Unmistakable affordances for tabs, =oneOf= pills, expand/collapse trees, copy controls, builder inputs, and focus rings |
+| =responsive-integrity= | 0.10 | Zero horizontal overflow, clean sticky behavior on desktop, graceful interleaved stacking on tablet and mobile |
+
+*10/10 Release Gate*: zero =blocker= defects, automated contrast audit 100% green, every dimension ≥ 9, and weighted overall score ≥ 9.5 across all captures in the matrix.
+
+* Testing Contract
+
+- *Tier 1 (=nim c -r= and =nim js -r=)*: token-layer resolution test verifying every =bkToken= leaf key resolves against =codetracer-design-system/{brand,alias,mapped,space}/*.json= with zero missing keys; automated WCAG 2.1 luminance contrast test asserting every dark and light pair (including highlighted code lines) meets its documented AA/AAA floor; =ThemePreference= 3-state reducer tests; =emitTokensCss(defaultMode = thDark)= and =[data-density]= emission tests.
+- *Tier 2 (=MockRenderer=)*: theme toggle (=light= / =dark= / =system=), density switcher, and =lkReference= / =.docs-frame--reference= layout breakout tests verifying no duplicate site sidebar renders on reference routes.
+- *Tier 3 (SSR/E2E & Visual Review)*: =dtcg_writeback.nim= =bkToken= save round-trip test, full =isonim-editor= capture matrix, and blind =review-prompt@v2= scoring run verifying zero =blocker= defects and ≥ 9.5 overall score.

@@ -1,0 +1,269 @@
+#+TITLE: Rpc Mcp Reference
+
+* Feature
+  :PROPERTIES:
+  :status: proposed
+  :origin: agent
+  :authoritative_proposal: true
+  :priority: P1
+  :complexity: high
+  :depends_on: routing-and-state cross-link-resolution metacraft-theme
+  :END:
+
+A specialized wire-protocol and agent-tool reference module that ingests *JSON-RPC 2.0*, *Anthropic Model Context Protocol (MCP)*, *Debug Adapter Protocol (DAP)*, and *OpenRPC 1.3* schemas and powers a pure, dual-target headless ViewModel (=RpcMcpReferenceVM=) for interactive, three-column protocol documentation.
+
+* Acceptance Criteria
+
+- [ ] Ingests OpenRPC 1.3 JSON/YAML, MCP server manifests (Tools, Resources, Resource Templates, Prompts, Notifications), DAP JSON Schema, and generic JSON-RPC 2.0 catalogs without crashing on malformed input
+- [ ] Compiles and passes headless Tier-1 unit tests identically on both =nim c= and =nim js= with zero DOM, CSS, or filesystem imports in Layer 3
+- [ ] Groups methods, tools, resources, prompts, notifications, and events by capability namespace with instant kind, direction, and text filtering
+- [ ] Renders explicit direction badges (=CLIENT→SERVER=, =SERVER→CLIENT=, =BIDIRECTIONAL=, =NOTIFICATION=) and MCP/capability chips (=MCP TOOL=, =MCP RESOURCE=, =MCP PROMPT=, =READ-ONLY=, =DESTRUCTIVE=, =IDEMPOTENT=)
+- [ ] Renders recursive, expandable JSON Schema parameter and return trees via shared =core/schema_tree_vm.nim= with interactive =oneOf= / =anyOf= union tabs, =discriminator= property highlights, constraints, and cycle-safe =$ref= handling
+- [ ] Synthesizes copyable JSON-RPC 2.0 wire frames (request + response/notification, respecting =by-name= vs. =by-position= param structure) and multi-SDK examples (TypeScript MCP SDK, Python MCP SDK, Nim, Streamable HTTP curl) that dynamically reflect the active union branch
+- [ ] Renders a structured error-code catalog covering JSON-RPC standard codes (=-32700=..=-32603=) and protocol/application error codes with tabular numerals and =data= schemas
+- [ ] Mints deterministic anchors via =AnchorIdRegistry=, resolves =[[rpc:...]]= cross-references, integrates with PageKind-aware =llms-full.txt= emission, and preserves byte-for-byte SSR/DOM parity with zero-JS =<details>= fallback
+
+* State-of-the-Art Benchmark Synthesis
+
+Protocol and agent-tool references differ fundamentally from CRUD REST docs: messages are bi-directional, stateful capabilities gate availability, notifications carry no response =id=, and polymorphic =oneOf= / =anyOf= payloads are pervasive. This specification synthesizes 2025--2026 best practices across:
+
+- *Anthropic MCP Documentation*: crisp separation of *Tools* (executable actions with =inputSchema=, =outputSchema=, and safety annotations =readOnlyHint= / =destructiveHint= / =idempotentHint= / =openWorldHint=), *Resources* (URI-templated read-only context with MIME types), *Prompts* (reusable parameterized templates), transports (=stdio=, =streamable-http=, =sse=), and OAuth 2.1 authorization requirements.
+- *OpenRPC 1.3*: canonical JSON-RPC 2.0 descriptor format with =methods=, =params= (=ContentDescriptor=), =result=, =errors=, reusable =components=, and paired request/result examples.
+- *LSP & DAP Specification Renderers*: explicit message directionality (=client → server=, =server → client=), lifecycle capability negotiation badges (e.g., =supportsStepBack=, =tools.listChanged=), and strict request/response/event taxonomy.
+- *AsyncAPI 3.0*: clear visualization of asynchronous notification/event channels, framing envelopes, and correlation semantics.
+
+* Shared JSON Schema Tree IR & ViewModel (=src/core/json_schema_ir.nim=, =src/core/schema_tree_vm.nim=)
+
+Both =RpcMcpReferenceVM= and =ApiReferenceVM= (see =openapi-rest-reference.org=) share one pure, dual-target JSON Schema IR (=src/core/json_schema_ir.nim=) and one reusable pure tree projection/component pair (=src/core/schema_tree_vm.nim= + =src/components/schema_tree.nim=) parameterized by =schemaAnchorPrefix: string= (="rpc-schema-"= for RPC/MCP/DAP; ="api-schema-"= for OpenAPI). Neither reference module depends on the other.
+
+** Typed =SpecNode= Foundation for Lossless YAML/JSON Parsing
+
+To preserve exact JSON types (distinguishing =null=, =""=, =true=, ="true"=, =0=, ="0"=) for =defaultJson=, =exampleJson=, =constVal=, and =enumValues=, the shared =SpecNode= parser (currently in =src/core/openapi.nim=) MUST be upgraded from untyped =snkScalar: string= to typed scalars (=snkNull=, =snkBool=, =snkNumber=, =snkString=, =snkSeq=, =snkMap=) and its YAML-subset parser upgraded to support block scalars (=|= / =>= multiline descriptions) and quote-aware flow collection splitting (=[...]= / ={...}= containing commas or colons inside strings).
+
+** Canonical =JsonSchemaNode= IR (Draft-07 & 2020-12)
+
+#+begin_src nim
+type
+  SchemaKind* = enum
+    skObject
+    skArray
+    skString
+    skInteger
+    skNumber
+    skBoolean
+    skNull
+    skAny
+    skOneOf
+    skAnyOf
+    skAllOf
+    skCycleRef        ## breaks recursive $ref loops cleanly
+
+  AdditionalPropsKind* = enum
+    apkUnspecified    ## omitted in schema
+    apkForbidden      ## additionalProperties: false (closed object)
+    apkAny            ## additionalProperties: true (open dictionary)
+    apkSchema         ## additionalProperties: { ... } (typed dictionary)
+
+  SchemaConstraint* = object
+    minLength*: int          ## -1 if unset
+    maxLength*: int          ## -1 if unset
+    pattern*: string
+    format*: string          ## uri, uuid, date-time, int64, ...
+    minimum*: string         ## inclusive lower bound (raw numeric string)
+    maximum*: string         ## inclusive upper bound (raw numeric string)
+    exclusiveMinimum*: string ## exclusive lower bound (Draft-07/2020-12/OAS 3.1)
+    exclusiveMaximum*: string ## exclusive upper bound
+    minItems*: int           ## -1 if unset
+    maxItems*: int           ## -1 if unset
+    uniqueItems*: bool
+    constVal*: string        ## canonical JSON literal if const, else ""
+    enumValues*: seq[string] ## canonical JSON literals
+
+  SchemaDiscriminator* = object
+    propertyName*: string
+    mapping*: seq[tuple[tagValue: string, variantIndex: int]]
+
+  SchemaProperty* = object
+    name*: string
+    required*: bool
+    deprecated*: bool
+    readOnly*: bool
+    writeOnly*: bool
+    description*: string
+    schema*: JsonSchemaNode
+
+  JsonSchemaNode* = ref object
+    id*: string                    ## deterministic path key (e.g. "params.config")
+    title*: string
+    refName*: string               ## component name when originating from $ref
+    kind*: SchemaKind
+    nullable*: bool
+    deprecated*: bool
+    description*: string
+    defaultJson*: string           ## canonical JSON literal or ""
+    exampleJson*: string           ## canonical JSON literal or ""
+    constraints*: SchemaConstraint
+    properties*: seq[SchemaProperty]
+    additionalPropsKind*: AdditionalPropsKind
+    additionalSchema*: JsonSchemaNode ## non-nil iff additionalPropsKind == apkSchema
+    items*: JsonSchemaNode         ## element schema for skArray
+    variants*: seq[JsonSchemaNode] ## branches for skOneOf / skAnyOf / skAllOf
+    discriminator*: SchemaDiscriminator
+#+end_src
+
+=allOf= compositions are flattened deterministically into merged =properties= during ingestion while preserving =refName= provenance; =oneOf= and =anyOf= remain explicit =variants= so =schema_tree_vm.resolveSchemaTree(node, expanded, unionBranches, schemaAnchorPrefix)= renders interactive union-variant pill tabs with =discriminator.propertyName= highlighted at the top of each branch. Recursive =$ref= cycles terminate at a =skCycleRef= node carrying =refName= and a cross-link anchor =#<schemaAnchorPrefix><slug>= to the component definition, preventing unbounded recursion in both C and JS.
+
+* Protocol Ingestion (=src/core/rpc_ingest.nim=)
+
+Pure, filesystem-free, dual-target ingestion (=std/[json, strutils, sets, tables]= + =./json_schema_ir= + upgraded =SpecNode= YAML/JSON parser). Returns a tolerant =RpcSpecIngest(ok: bool, spec: RpcReferenceSpec, errors: seq[string])=.
+
+** Supported Protocol Dialects
+
+| Dialect | Detection Marker | Lowered Entities |
+|---------+------------------+------------------|
+| *OpenRPC 1.3* | Top-level ="openrpc"= | =methods= → =rekMethod=, =paramStructure= (=by-name= / =by-position= / =either=), =params=, =result=, =errors=, =examples=, =tags= → namespaces |
+| *MCP Manifest* | Top-level ="mcpVersion"= or ="tools"= / ="resources"= / ="prompts"= | =tools= → =rekTool= (with =inputSchema=, =outputSchema=, safety annotations), =resources= / =resourceTemplates= → =rekResource= (URI template + MIME type), =prompts= → =rekPrompt=, =notifications= → =rekNotification=, =capabilities=, =transports= (=stdio=, =streamable-http=, =sse=), =auth= (OAuth 2.1 / RFC 8707) |
+| *DAP JSON Schema* | Top-level ="$schema"= with =definitions.Request= / =definitions.Event= / =definitions.ProtocolMessage= | Subclasses of =Request= → =rekMethod= (=rdClientToServer=), =ReverseRequest= → =rekMethod= (=rdServerToClient=), =Event= → =rekEvent= (=rdServerToClient=), paired with =Response.body= schemas and =Capabilities= flags |
+| *JSON-RPC 2.0 Catalog* | Top-level ="schema": "jsonrpc-ref/1"= | Explicit methods, notifications, directionality, namespaces, transports, and error catalog |
+
+** Canonical Protocol IR
+
+#+begin_src nim
+type
+  RpcProtocolKind* = enum
+    rpkJsonRpc2
+    rpkMcp
+    rpkDap
+    rpkOpenRpc
+
+  RpcEntryKind* = enum
+    rekMethod
+    rekTool
+    rekResource
+    rekPrompt
+    rekNotification
+    rekEvent
+
+  RpcDirection* = enum
+    rdClientToServer
+    rdServerToClient
+    rdBidirectional
+
+  RpcTransportKind* = enum
+    rtStdio
+    rtStreamableHttp
+    rtSse
+    rtWebSocket
+
+  McpToolAnnotations* = object
+    present*: bool
+    readOnlyHint*: bool
+    destructiveHint*: bool
+    idempotentHint*: bool
+    openWorldHint*: bool
+    requiresHumanApproval*: bool
+
+  RpcErrorSpec* = object
+    code*: int                     ## e.g. -32602, -32001
+    name*: string                  ## e.g. "InvalidParams"
+    summary*: string
+    description*: string
+    retryable*: bool
+    dataSchema*: JsonSchemaNode    ## optional structured error.data schema
+
+  RpcEntrySpec* = object
+    id*: string                    ## canonical method/tool/resource identifier
+    namespace*: string             ## capability/tag namespace (e.g. "tools", "debug")
+    name*: string                  ## wire method name or tool/prompt name
+    uriTemplate*: string           ## populated for rekResource (e.g. "trace://{id}/frames")
+    mimeType*: string              ## populated for rekResource
+    kind*: RpcEntryKind
+    direction*: RpcDirection
+    summary*: string
+    description*: string
+    deprecated*: bool
+    deprecatedMsg*: string
+    requiredCapabilities*: seq[string] ## e.g. @["tools.listChanged", "supportsStepBack"]
+    paramStructure*: string        ## "by-name" | "by-position" | "either"
+    inputSchema*: JsonSchemaNode   ## params / tool inputSchema / prompt arguments
+    outputSchema*: JsonSchemaNode  ## result / tool outputSchema (nil for notifications/events)
+    annotations*: McpToolAnnotations
+    errors*: seq[RpcErrorSpec]     ## method-specific errors
+    examples*: seq[tuple[title: string, requestJson: string, responseJson: string]]
+
+  RpcReferenceSpec* = object
+    title*: string
+    version*: string
+    protocol*: RpcProtocolKind
+    description*: string
+    transports*: seq[RpcTransportKind]
+    authSummary*: string           ## e.g. OAuth 2.1 + RFC 8707 resource indicators
+    entries*: seq[RpcEntrySpec]
+    globalErrors*: seq[RpcErrorSpec]
+    components*: seq[tuple[name: string, schema: JsonSchemaNode]]
+#+end_src
+
+* Layer 3 Headless ViewModel (=src/core/rpc_reference_vm.nim=)
+
+=RpcMcpReferenceVM= imports ONLY =std/[strutils, tables, sets, algorithm]=, =isonim/core/[signals, computation]=, =isonim/content/anchors=, =./json_schema_ir=, =./schema_tree_vm=, and =./rpc_ingest=.
+
+** Reactive State Signals
+
+| Signal | Type | Deterministic SSR Default | Purpose |
+|--------+------+---------------------------+---------|
+| =activeNamespace= | =Signal[string]= | =""= (all namespaces) | Filters left nav and main feed to one capability namespace |
+| =kindFilter= | =Signal[set[RpcEntryKind]]= | ={}= (all kinds) | Multi-select filter chips (Method, Tool, Resource, Prompt, Notification, Event) |
+| =directionFilter= | =Signal[set[RpcDirection]]= | ={}= (all directions) | Filter by message direction (=client→server=, =server→client=, =bidirectional=) |
+| =searchQuery= | =Signal[string]= | =""= | Instant filter across method/tool names, URI templates, parameter field names, error codes, and descriptions |
+| =activeEntryAnchor= | =Signal[string]= | first entry's anchor (or =""=) | Active deep-linked entry (=rpc-<slug>=) |
+| =expandedSchemaNodes= | =Signal[HashSet[string]]= | top-level object paths | Tracks expanded nested schema paths (=rpc-tools-call.params.config=); supports =expandAll(entry)= / =collapseAll(entry)= |
+| =selectedUnionBranches= | =Signal[Table[string, int]]= | empty (defaults to branch =0=) | Maps a union node's path key to the active =oneOf= / =anyOf= branch index |
+| =selectedExampleDialect= | =Signal[RpcExampleDialect]= | =redWireJsonRpc= | Active example tab: =redWireJsonRpc=, =redMcpTs=, =redMcpPy=, =redNim=, =redCurlHttp= (persisted via injected storage seam) |
+| =selectedWirePane= | =Signal[RpcWirePane]= | =rwpRequest= | Toggles right-rail wire frame between =rwpRequest=, =rwpResponse=, and =rwpError= |
+| =selectedTransport= | =Signal[RpcTransportKind]= | first declared transport (default =rtStdio=) | Switches transport framing notes and =curl= / SDK bootstrap snippets |
+
+** Derived Memos and Pure Reducers
+
+- =namespaceTree: Memo[seq[RpcNamespaceGroup]]= — ordered capability namespaces with per-namespace entry counts and active selection markers.
+- =visibleEntries: Memo[seq[RpcEntryViewModel]]= — filtered entries carrying rendered badges, capability prerequisites, and resolved parameter/return =SchemaTreeViewModel= snapshots produced by =schema_tree_vm.resolveSchemaTree(..., schemaAnchorPrefix = "rpc-schema-")=.
+- =synthesizedExamples: Memo[seq[RpcCodeExample]]= — generates concrete wire-frame JSON-RPC 2.0 envelopes:
+  - Emits ="jsonrpc": "2.0"=, ="id": 1=, ="method"=, ="params"= for requests, and omits ="id"= for notifications/events.
+  - Respects =paramStructure=: emits a JSON object ={...}= for ="by-name"= / ="either"= and a positional JSON array =[...]= in declaration order for ="by-position"=.
+  - Generates idiomatic TypeScript MCP SDK, Python MCP SDK, Nim JSON-RPC client, and Streamable HTTP =curl= snippets.
+  - When the reader switches a =oneOf= / =anyOf= tab in the center column, the synthesized request/response JSON in the right rail updates reactively to reflect that exact union branch.
+- =errorCatalog: Memo[seq[RpcErrorRow]]= — merges standard JSON-RPC 2.0 error codes (=-32700= Parse Error, =-32600= Invalid Request, =-32601= Method Not Found, =-32602= Invalid Params, =-32603= Internal Error) with protocol/application codes, sorted in two clean groups: (1) JSON-RPC standard codes in descending numeric order (=-32700=, =-32600=, =-32601=, =-32602=, =-32603= per JSON-RPC 2.0 spec table order), followed by (2) protocol/application codes sorted ascending by absolute magnitude (or numeric ascending for positive codes), formatted with tabular numerals and optional expandable =data= schema trees.
+
+** Deterministic Anchors, Cross-Links, Routing, and Hydration
+
+- Anchors minted via =AnchorIdRegistry=: =rpc-<slug>= for entries (e.g., =rpc-tools-call=, =rpc-stacktrace=) and =rpc-schema-<slug>= for component schemas.
+- =rpcAnchorIds*(spec: RpcReferenceSpec): seq[string]= and =addRpcIndexEntries*(index: var Table[string, string]; spec: RpcReferenceSpec; routePath: string)= resolve =[[rpc:tools/call]]= and =[[rpc:initialize]]= links in =references.checkContentGraph= (relying on the generalized =[[prefix:...]]= parser extension in =isonim/content/markdown.nim= documented in =cli-reference.org=).
+- =PageKind.pkRpcReference= is appended to =routes.PageKind= after =pkCliReference= and defaults to =LayoutKind.lkReference=.
+- *Static MPA Hydration (Strict-CSP Safe)*: =build_site.nim= emits the normalized =RpcReferenceSpec= JSON inside an inert =<script type="application/json" class="docs-ref-data" data-ref-kind="rpc">= tag hydrated by =docs_client.nim= on mount.
+- *Search & =llms.txt=*: =src/core/llms_txt.nim= dispatches on =PageKind.pkRpcReference= to emit clean structured Markdown (namespaces, methods/tools/resources, parameter schemas, error codes) into =llms-full.txt= and =.md= mirrors.
+- *XSS Sanitization*: any Markdown description from third-party schemas MUST pass through =markdown_view.nim='s URL-scheme allowlist (rejecting =javascript:=, =data:=, =vbscript:=).
+
+* Layer 2 Component Contract (=src/components/rpc_reference.nim=)
+
+=renderRpcReference*[R, E](r: R; vm: RpcMcpReferenceVM): E= and =renderRpcReferenceHtml*(vm: RpcMcpReferenceVM): string= emit byte-for-byte identical initial HTML using =docs-rpc-*= classes inside the full-bleed =.docs-ref-layout= grid from =metacraft-theme.org=, delegating schema rendering to shared =src/components/schema_tree.nim=.
+
+** Three-Column Layout Regions
+
+1. *Left Column (=.docs-rpc-nav=)*: protocol/version/transport header, quick search input (=.docs-ref-search=, =/= shortcut), kind & direction filter chips, and collapsible capability-namespace tree with compact direction indicators.
+2. *Center Column (=.docs-rpc-content=)*:
+   - Entry header: monospace method/tool name (or URI template for resources), entry kind badge (=MCP TOOL=, =MCP RESOURCE=, =MCP PROMPT=, =METHOD=, =NOTIFICATION=, =EVENT=), direction badge (=CLIENT→SERVER=, =SERVER→CLIENT=), capability prerequisites, and MCP safety/HITL annotation chips (=READ-ONLY=, =DESTRUCTIVE=, =IDEMPOTENT=, =HITL APPROVAL=).
+   - Interactive Parameters / Input Schema Tree (=.docs-schema-tree=): collapsible tree rows with expand/collapse controls (backed by native =<details>= for zero-JS SSR fallback), =oneOf= / =anyOf= variant pill tabs, discriminator callout, inline constraint chips, and recursive =$ref= links.
+   - Return / Output Schema Tree (omitted for fire-and-forget notifications/events, replaced by an explicit "No response (notification)" callout).
+   - Entry-specific & Global Error Code Matrix (=.docs-rpc-error-table=): tabular-numeral codes, names, retryable indicator, and expandable =data= schemas.
+3. *Right Column (=.docs-rpc-examples=)*: sticky example card with transport pill (=stdio= / =Streamable HTTP=), dialect tabs (=Wire JSON-RPC=, =TypeScript=, =Python=, =Nim=, =curl=), Request / Response / Error sub-tabs, syntax-highlighted payload synced to active =oneOf= / =anyOf= selections, and copy button.
+
+** Accessibility and Keyboard Navigation
+
+- Namespace nav uses WAI-ARIA =tree= / =treeitem=; union variant selectors and example dialect switchers use =tablist= / =tab= / =tabpanel= with =ArrowLeft= / =ArrowRight= navigation.
+- Schema tree nodes expose =aria-expanded= and =aria-controls=; keyboard =e= / =c= expands/collapses focused schema branches; keyboard =/= focuses =.docs-ref-search= per =metacraft-theme.org= arbitration (=Cmd/Ctrl+K= remains global site search).
+- Destructive / HITL tool annotations always pair color with explicit text labels and icons (never color alone).
+
+* Testing Contract
+
+- *Tier 1 (=nim c -r= and =nim js -r=)*: tolerant ingestion across OpenRPC 1.3 (JSON & YAML with multiline block scalars), MCP manifest, DAP schema, and malformed specs; typed scalar fidelity (=null= vs =""=, =true= vs ="true"=); =AdditionalPropsKind= 4-state preservation; cycle-safe =$ref= termination; =allOf= flattening; =oneOf= / =anyOf= branch switching updates synthesized wire-frame JSON; =by-position= array vs =by-name= object param framing; notification frames omit ="id"=; error-code ordering and anchor deduplication.
+- *Tier 2 (=MockRenderer=)*: SSR/DOM byte-for-byte parity; clicking a =oneOf= tab updates both shared =schema_tree= DOM and right-rail example payload; namespace/direction/kind filter chips compose cleanly; =javascript:= URLs in schema descriptions are stripped.
+- *Tier 3 (SSR/E2E)*: full =pkRpcReference= route render with =lkReference= layout, strict-CSP JSON data-island hydration, =[[rpc:...]]= link check, =llms-full.txt= Markdown output, and =isonim-editor= visual review stories registered in =site/design/dtcg_workspace.nim=.
