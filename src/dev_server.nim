@@ -28,7 +28,8 @@
 when defined(js):
   {.error: "dev_server.nim is a C-target (server-side) entry point; the dev server has no meaning on the JS/SPA target".}
 
-import std/[os, strutils, tables, algorithm, sha1, base64, httpcore, asynchttpserver, asyncdispatch, asyncnet]
+import std/[os, strutils, tables, algorithm, sha1, base64, httpcore, asynchttpserver, asyncdispatch, asyncnet,
+            nativesockets]
 import chronicles
 import ./core/config
 import ./core/routes
@@ -610,6 +611,12 @@ proc processRequest*(server: DevServer; req: Request) {.async.} =
   await req.respond(status.HttpCode, body,
     newHttpHeaders({"Content-Type": contentType}))
 
+proc bindDomain*(host: string): Domain =
+  ## The socket family a listener on `host` needs: IPv6 for an IPv6 address
+  ## such as `::1` or `::`, IPv4 for everything else. Shared with the CLI's
+  ## static `serve` listener so `--host` means the same thing for both.
+  if ':' in host: AF_INET6 else: AF_INET
+
 proc serve*(server: DevServer; port = 8000; pollIntervalMs = 250;
             host = "127.0.0.1") {.async.} =
   ## Runs the dev server: binds `host:port`, serves rendered routes with the
@@ -622,7 +629,7 @@ proc serve*(server: DevServer; port = 8000; pollIntervalMs = 250;
   ## (e.g. via the consumer's `AH_DEV_HOST`/host arg) to reach it from other
   ## devices on a trusted private network.
   var http = newAsyncHttpServer()
-  http.listen(Port(port), host)
+  http.listen(Port(port), host, bindDomain(host))
   info "dev_server_listening", host = host, port = port,
     contentDir = server.contentDir
   # Warm the client bundle at startup. Compiling it lazily inside the request

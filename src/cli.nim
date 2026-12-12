@@ -22,7 +22,7 @@ when defined(js):
   {.error: "cli.nim is a C-target entry point (it drives the SSG and the dev server); it has no meaning on the JS/SPA target".}
 
 import std/[os, strutils, tables, terminal, asyncdispatch, asynchttpserver,
-            nativesockets, osproc]
+            osproc]
 import ./core/config
 import ./core/build_target
 import ./build_site
@@ -190,8 +190,11 @@ proc resolveConfig*(base: DocsConfig; env, flags: Table[string, string]):
     except ValueError: discard
 
   # Flags only (see `defaultServeHost`). A bare `--host` with no address
-  # parses as "true" and keeps the loopback default.
-  let hostFlag = flags.getOrDefault("host", "")
+  # parses as "true" and keeps the loopback default; an IPv6 address may
+  # be given URL-style, in brackets (`--host=[::1]`).
+  var hostFlag = flags.getOrDefault("host", "")
+  if hostFlag.len > 2 and hostFlag[0] == '[' and hostFlag[^1] == ']':
+    hostFlag = hostFlag[1 .. ^2]
   if hostFlag.len > 0 and hostFlag != "true":
     result.host = hostFlag
 
@@ -441,7 +444,8 @@ proc runCli*(io: var CliIo; args: seq[string];
 # What is left is joined under `outDir` and canonicalised with symlinks
 # resolved, and is served only when the result still lies under the
 # canonical `outDir`, so a symlink in the output that points elsewhere is
-# not followed out of it.
+# not followed out of it. (`expandFilename` resolves symlinks on POSIX; on
+# Windows it does not, so that last part holds on Linux and macOS only.)
 # ---------------------------------------------------------------------------
 
 type
@@ -518,8 +522,7 @@ proc listenStatic*(port: int; host = defaultServeHost): AsyncHttpServer =
   ## Opens the `serve` listener on `host:port` (port 0 picks a free port).
   ## Loopback unless the caller passes another address (`--host`).
   result = newAsyncHttpServer()
-  result.listen(Port(port), host,
-                domain = if ':' in host: AF_INET6 else: AF_INET)
+  result.listen(Port(port), host, bindDomain(host))
 
 proc serveStatic*(outDir: string; port: int;
                   host = defaultServeHost) {.async.} =

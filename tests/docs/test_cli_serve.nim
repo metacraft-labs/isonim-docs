@@ -12,8 +12,9 @@ when defined(js):
   {.error: "test_cli_serve is a C-target-only suite (cli.nim is a server/SSG entry point)".}
 
 import std/[unittest, os, strutils, tables, asynchttpserver, asyncnet,
-            importutils]
+            importutils, nativesockets]
 import ../../src/cli
+import ../../src/dev_server
 import ../../src/core/config
 import ./helpers/fixture_dir
 
@@ -144,6 +145,19 @@ suite "isonim-docs serve: binds loopback unless --host widens it":
   test "a bare --host keeps loopback":
     let flags = parseArgs(@["serve", "--host"]).flags
     check resolveConfig(docsConfig(), noFlags(), flags).host == "127.0.0.1"
+
+  test "an IPv6 --host is taken with or without URL brackets":
+    for flag in ["--host=::1", "--host=[::1]"]:
+      let flags = parseArgs(@["serve", flag]).flags
+      checkpoint flag
+      check resolveConfig(docsConfig(), noFlags(), flags).host == "::1"
+
+  test "dev and serve bind IPv6 addresses over IPv6, all else over IPv4":
+    check bindDomain("::1") == AF_INET6
+    check bindDomain("::") == AF_INET6
+    check bindDomain("127.0.0.1") == AF_INET
+    check bindDomain("0.0.0.0") == AF_INET
+    check bindDomain("localhost") == AF_INET
 
   test "serve reports the loopback address, and warns when --host widens it":
     withFixtureDir:
