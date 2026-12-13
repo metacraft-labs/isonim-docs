@@ -194,7 +194,7 @@ proc renderOperation[R, E](r: R; ep: ApiEndpointViewModel): E =
   if ep.description.len > 0:
     let p = r.createElement("p")
     r.setAttribute(p, "class", apiDescriptionClass)
-    r.appendChild(p, r.createTextNode(ep.description))
+    appendInlineCode[R, E](r, p, ep.description)
     r.appendChild(section, p)
 
   if ep.parameters.len > 0:
@@ -320,7 +320,7 @@ proc operationHtml(ep: ApiEndpointViewModel): string =
   if ep.summary.len > 0:
     result.add "<p class=\"" & apiSummaryClass & "\">" & escapeHtml(ep.summary) & "</p>"
   if ep.description.len > 0:
-    result.add "<p class=\"" & apiDescriptionClass & "\">" & escapeHtml(ep.description) & "</p>"
+    result.add "<p class=\"" & apiDescriptionClass & "\">" & inlineCodeHtml(ep.description) & "</p>"
   if ep.parameters.len > 0:
     result.add paramTableHtml(ep.parameters)
   if ep.requestBody.present:
@@ -371,7 +371,38 @@ proc makeBadge[R, E](r: R; cls, label: string): E =
 proc badgeHtml(cls, label: string): string =
   "<span class=\"docs-badge " & cls & "\">" & escapeHtml(label) & "</span>"
 
-proc renderRichApiNav[R, E](r: R; vm: ApiReferenceVM; groups: seq[ApiTagGroup]): E =
+proc appendPathSegments[R, E](r: R; parent: E; path: string) =
+  ## Emits each `/segment` in an inline-block span so long REST paths break
+  ## cleanly at `/` separators instead of splitting `{commit_sha}` mid-word.
+  if not path.contains('/'):
+    r.appendChild(parent, r.createTextNode(path))
+    return
+  var i = 0
+  let n = path.len
+  while i < n:
+    var j = i + 1
+    while j < n and path[j] != '/':
+      inc j
+    let seg = r.createElement("span")
+    r.setAttribute(seg, "class", "docs-api-path-seg")
+    r.appendChild(seg, r.createTextNode(path[i ..< j]))
+    r.appendChild(parent, seg)
+    i = j
+
+proc pathSegmentsHtml(path: string): string =
+  if not path.contains('/'):
+    return escapeHtml(path)
+  var i = 0
+  let n = path.len
+  while i < n:
+    var j = i + 1
+    while j < n and path[j] != '/':
+      inc j
+    result.add "<span class=\"docs-api-path-seg\">" & escapeHtml(path[i ..< j]) & "</span>"
+    i = j
+
+proc renderRichApiNav[R, E](r: R; vm: ApiReferenceVM; groups: seq[ApiTagGroup];
+                            sidebarExtras: proc(nav: E) = nil): E =
   let nav = r.createElement("nav")
   r.setAttribute(nav, "class", "docs-ref-nav " & apiNavClass)
   r.setAttribute(nav, "aria-label", "API endpoints")
@@ -419,12 +450,14 @@ proc renderRichApiNav[R, E](r: R; vm: ApiReferenceVM; groups: seq[ApiTagGroup]):
       let pSpan = r.createElement("span")
       r.setAttribute(pSpan, "class", apiPathClass & " docs-no-ligatures")
       r.setAttribute(pSpan, "title", e.path)
-      r.appendChild(pSpan, r.createTextNode(e.path))
+      appendPathSegments[R, E](r, pSpan, e.path)
       r.appendChild(a, pSpan)
       r.appendChild(li, a)
       r.appendChild(ul, li)
     r.appendChild(sec, ul)
     r.appendChild(nav, sec)
+  if sidebarExtras != nil:
+    sidebarExtras(nav)
   nav
 
 proc renderRichEndpoint[R, E](r: R; ep: ApiRichEndpointView): E =
@@ -454,7 +487,7 @@ proc renderRichEndpoint[R, E](r: R; ep: ApiRichEndpointView): E =
   if ep.description.len > 0:
     let p = r.createElement("p")
     r.setAttribute(p, "class", apiDescriptionClass)
-    r.appendChild(p, r.createTextNode(ep.description))
+    appendInlineCode[R, E](r, p, ep.description)
     r.appendChild(sec, p)
 
   # Auth Card
@@ -503,7 +536,7 @@ proc renderRichEndpoint[R, E](r: R; ep: ApiRichEndpointView): E =
         r.setAttribute(rh, "class", "docs-api-resp-head")
         r.appendChild(rh, makeBadge[R, E](r, statusBadgeClass(resp.status), resp.status))
         let desc = r.createElement("span")
-        r.appendChild(desc, r.createTextNode(resp.description))
+        appendInlineCode[R, E](r, desc, resp.description)
         r.appendChild(rh, desc)
         r.appendChild(box, rh)
         r.appendChild(box, renderSchemaTree[R, E](r, resp.schemaTree))
@@ -670,7 +703,8 @@ proc renderRichApiRail[R, E](r: R; vm: ApiReferenceVM; eps: seq[ApiRichEndpointV
     r.appendChild(rail, grp)
   rail
 
-proc renderApiReference*[R, E](r: R; vm: ApiReferenceVM): E =
+proc renderApiReference*[R, E](r: R; vm: ApiReferenceVM;
+                               sidebarExtras: proc(nav: E) = nil): E =
   let groups = vm.tagGroups.val
   let eps = vm.visibleEndpoints.val
   let layout = r.createElement("div")
@@ -682,7 +716,7 @@ proc renderApiReference*[R, E](r: R; vm: ApiReferenceVM): E =
     r.appendChild(errBox, r.createTextNode("This API spec could not be fully parsed: " &
       vm.errors.join("; ")))
     r.appendChild(layout, errBox)
-  r.appendChild(layout, renderRichApiNav[R, E](r, vm, groups))
+  r.appendChild(layout, renderRichApiNav[R, E](r, vm, groups, sidebarExtras))
   let content = r.createElement("div")
   r.setAttribute(content, "class", "docs-ref-main " & apiContentClass)
   for ep in eps:
@@ -693,7 +727,8 @@ proc renderApiReference*[R, E](r: R; vm: ApiReferenceVM): E =
 
 # --- SSR string mode for `ApiReferenceVM` (byte-for-byte identical) -------
 
-proc richApiNavHtml(vm: ApiReferenceVM; groups: seq[ApiTagGroup]): string =
+proc richApiNavHtml(vm: ApiReferenceVM; groups: seq[ApiTagGroup];
+                    sidebarExtrasHtml = ""): string =
   result = "<nav class=\"docs-ref-nav " & apiNavClass & "\" aria-label=\"API endpoints\">" &
     "<div class=\"docs-ref-nav-header\"><span class=\"docs-ref-nav-title\">" &
     escapeHtml(vm.title()) & "</span>"
@@ -713,9 +748,9 @@ proc richApiNavHtml(vm: ApiReferenceVM; groups: seq[ApiTagGroup]): string =
         escapeAttr(e.anchorId) & "\" " & apiTargetAttr & "=\"" & escapeAttr(e.anchorId) & "\"" &
         curAttr & ">" & methodBadgeHtml(e.methodUpper, e.methodClass) &
         "<span class=\"" & apiPathClass & " docs-no-ligatures\" title=\"" &
-        escapeAttr(e.path) & "\">" & escapeHtml(e.path) & "</span></a></li>"
+        escapeAttr(e.path) & "\">" & pathSegmentsHtml(e.path) & "</span></a></li>"
     result.add "</ul></div>"
-  result.add "</nav>"
+  result.add sidebarExtrasHtml & "</nav>"
 
 proc richEndpointHtml(ep: ApiRichEndpointView): string =
   result = "<section class=\"" & apiOperationClass & "\" id=\"" & escapeAttr(ep.anchorId) &
@@ -729,7 +764,7 @@ proc richEndpointHtml(ep: ApiRichEndpointView): string =
   if ep.summary.len > 0:
     result.add "<p class=\"" & apiSummaryClass & "\">" & escapeHtml(ep.summary) & "</p>"
   if ep.description.len > 0:
-    result.add "<p class=\"" & apiDescriptionClass & "\">" & escapeHtml(ep.description) & "</p>"
+    result.add "<p class=\"" & apiDescriptionClass & "\">" & inlineCodeHtml(ep.description) & "</p>"
   result.add "<div class=\"docs-api-auth-card\"><span class=\"docs-api-auth-label\">Authentication</span>"
   if ep.isPublic:
     result.add badgeHtml("docs-badge-optional", "PUBLIC (NO AUTH)")
@@ -751,7 +786,7 @@ proc richEndpointHtml(ep: ApiRichEndpointView): string =
       if not resp.isError and resp.hasSchema:
         result.add "<div class=\"docs-api-resp-block\"><div class=\"docs-api-resp-head\">" &
           badgeHtml(statusBadgeClass(resp.status), resp.status) &
-          "<span>" & escapeHtml(resp.description) & "</span></div>" &
+          "<span>" & inlineCodeHtml(resp.description) & "</span></div>" &
           renderSchemaTreeHtml(resp.schemaTree) & "</div>"
   if ep.errorResponses.len > 0:
     result.add "<h3 class=\"docs-ref-subheading\">Error Matrix</h3><div class=\"docs-ref-table-wrap\">" &
@@ -823,14 +858,14 @@ proc richApiRailHtml(vm: ApiReferenceVM; eps: seq[ApiRichEndpointView]): string 
     result.add "</div>"
   result.add "</aside>"
 
-proc renderApiReferenceHtml*(vm: ApiReferenceVM): string =
+proc renderApiReferenceHtml*(vm: ApiReferenceVM; sidebarExtrasHtml = ""): string =
   let groups = vm.tagGroups.val
   let eps = vm.visibleEndpoints.val
   result = "<div class=\"" & apiRichLayoutClass & "\" data-ref-kind=\"api\">"
   if vm.errors.len > 0:
     result.add "<div class=\"" & apiErrorClass & "\">This API spec could not be fully parsed: " &
       escapeHtml(vm.errors.join("; ")) & "</div>"
-  result.add richApiNavHtml(vm, groups)
+  result.add richApiNavHtml(vm, groups, sidebarExtrasHtml)
   result.add "<div class=\"docs-ref-main " & apiContentClass & "\">"
   for ep in eps:
     result.add richEndpointHtml(ep)

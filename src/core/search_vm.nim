@@ -338,6 +338,15 @@ proc buildSearchIndex*(manifest: RouteManifest;
   for entry in manifest.entries:
     if entry.pageKind == pkRedirect:
       continue
+    if entry.pageKind in {pkApiReference, pkSymbolReference, pkCliReference, pkRpcReference}:
+      let trimmed = entry.canonicalPath.strip(chars = {'/'})
+      let slashIdx = trimmed.find('/')
+      let sec = if slashIdx > 0: trimmed[0 ..< slashIdx] else: "reference"
+      let title = if entry.meta.title.len > 0: entry.meta.title else: trimmed
+      entries.add SearchEntry(routePath: entry.canonicalPath, title: title,
+                              section: sec, summary: entry.meta.description,
+                              headings: @[], aliases: @[])
+      continue
     try:
       let content = loadEntry(entry.meta.contentPath)
       let doc = parseMarkdownDoc(content.page.body, content.source.path)

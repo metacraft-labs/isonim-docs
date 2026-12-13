@@ -10,6 +10,7 @@
 
 import std/[strutils, tables]
 import isonim/ssr/escape
+import ./schema_tree
 import ../core/clispec_ingest
 import ../core/cli_reference_vm
 
@@ -74,7 +75,8 @@ proc addTd[R, E](r: R; tr: E; tag, txt: string; cls = "") =
   r.appendChild(td, r.createTextNode(txt))
   r.appendChild(tr, td)
 
-proc renderCliNav[R, E](r: R; vm: CliReferenceVM; tree: seq[CliTreeNode]): E =
+proc renderCliNav[R, E](r: R; vm: CliReferenceVM; tree: seq[CliTreeNode];
+                        sidebarExtras: proc(nav: E) = nil): E =
   let nav = r.createElement("nav")
   r.setAttribute(nav, "class", cliNavClass)
   r.setAttribute(nav, "aria-label", "CLI commands")
@@ -118,6 +120,8 @@ proc renderCliNav[R, E](r: R; vm: CliReferenceVM; tree: seq[CliTreeNode]): E =
     r.appendChild(li, a)
     r.appendChild(ul, li)
   r.appendChild(nav, ul)
+  if sidebarExtras != nil:
+    sidebarExtras(nav)
   nav
 
 proc renderSynopsisBar[R, E](r: R; vm: CliReferenceVM; cmdAnchor: string): E =
@@ -328,7 +332,7 @@ proc renderCliCommand[R, E](r: R; vm: CliReferenceVM; cmd: CliCommandViewModel):
   if cmd.help.len > 0:
     let p = r.createElement("p")
     r.setAttribute(p, "class", "docs-cli-cmd-help")
-    r.appendChild(p, r.createTextNode(cmd.help))
+    appendInlineCode[R, E](r, p, cmd.help)
     r.appendChild(sec, p)
 
   r.appendChild(sec, renderSynopsisBar[R, E](r, vm, cmd.anchorId))
@@ -544,7 +548,8 @@ proc renderCliRail[R, E](r: R; vm: CliReferenceVM; cmds: seq[CliCommandViewModel
   r.appendChild(rail, compDetails)
   rail
 
-proc renderCliReference*[R, E](r: R; vm: CliReferenceVM): E =
+proc renderCliReference*[R, E](r: R; vm: CliReferenceVM;
+                               sidebarExtras: proc(nav: E) = nil): E =
   let tree = vm.commandTree.val
   let cmds = vm.visibleCommands.val
 
@@ -559,7 +564,7 @@ proc renderCliReference*[R, E](r: R; vm: CliReferenceVM): E =
       vm.errors.join("; ")))
     r.appendChild(layout, err)
 
-  r.appendChild(layout, renderCliNav[R, E](r, vm, tree))
+  r.appendChild(layout, renderCliNav[R, E](r, vm, tree, sidebarExtras))
 
   let mainCol = r.createElement("div")
   r.setAttribute(mainCol, "class", cliContentClass)
@@ -601,7 +606,8 @@ proc renderCliReference*[R, E](r: R; vm: CliReferenceVM): E =
 proc badgeHtml(cls, label: string): string =
   "<span class=\"docs-badge " & cls & "\">" & escapeHtml(label) & "</span>"
 
-proc cliNavHtml(vm: CliReferenceVM; tree: seq[CliTreeNode]): string =
+proc cliNavHtml(vm: CliReferenceVM; tree: seq[CliTreeNode];
+                sidebarExtrasHtml = ""): string =
   result = "<nav class=\"" & cliNavClass & "\" aria-label=\"CLI commands\">"
   result.add "<div class=\"docs-ref-nav-header\"><span class=\"docs-ref-nav-title\">" &
     escapeHtml(vm.spec.program) & "</span>"
@@ -621,7 +627,7 @@ proc cliNavHtml(vm: CliReferenceVM; tree: seq[CliTreeNode]): string =
     if sbLbl.len > 0:
       result.add badgeHtml(sbCls, sbLbl)
     result.add "</a></li>"
-  result.add "</ul></nav>"
+  result.add "</ul>" & sidebarExtrasHtml & "</nav>"
 
 proc synopsisBarHtml(vm: CliReferenceVM; cmdAnchor: string): string =
   let syn = liveSynopsisFor(vm, cmdAnchor)
@@ -709,7 +715,7 @@ proc cliCommandHtml(vm: CliReferenceVM; cmd: CliCommandViewModel): string =
     result.add badgeHtml(sbCls, sbLbl)
   result.add "</div>"
   if cmd.help.len > 0:
-    result.add "<p class=\"docs-cli-cmd-help\">" & escapeHtml(cmd.help) & "</p>"
+    result.add "<p class=\"docs-cli-cmd-help\">" & inlineCodeHtml(cmd.help) & "</p>"
   result.add synopsisBarHtml(vm, cmd.anchorId)
 
   if cmd.positionals.len > 0:
@@ -806,14 +812,14 @@ proc cliRailHtml(vm: CliReferenceVM; cmds: seq[CliCommandViewModel]): string =
       escapeHtml(snip.code) & "</code></pre>"
   result.add "</details></aside>"
 
-proc renderCliReferenceHtml*(vm: CliReferenceVM): string =
+proc renderCliReferenceHtml*(vm: CliReferenceVM; sidebarExtrasHtml = ""): string =
   let tree = vm.commandTree.val
   let cmds = vm.visibleCommands.val
   result = "<div class=\"" & cliLayoutClass & "\" data-ref-kind=\"cli\">"
   if vm.errors.len > 0:
     result.add "<div class=\"" & cliErrorClass & "\">This CLI specification could not be fully parsed: " &
       escapeHtml(vm.errors.join("; ")) & "</div>"
-  result.add cliNavHtml(vm, tree)
+  result.add cliNavHtml(vm, tree, sidebarExtrasHtml)
   result.add "<div class=\"" & cliContentClass & "\">"
   result.add "<div class=\"docs-ref-filter-bar\">" &
     "<input type=\"search\" class=\"" & cliSearchClass &

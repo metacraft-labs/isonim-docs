@@ -107,7 +107,8 @@ proc renderSymbolReferencePage*[R, E](r: R; pageTitle: string; vm: SymbolReferen
   r.setAttribute(mainEl, "id", regionId(prMain))
   r.setAttribute(mainEl, "class", mainClass & " " & mainReferenceClass)
   r.setAttribute(mainEl, "tabindex", "-1")
-  r.appendChild(mainEl, renderSymbolReference[R, E](r, vm))
+  r.appendChild(mainEl, renderSymbolReference[R, E](r, vm,
+    sidebarExtrasOf[R, E](r, chrome, theme)))
   r.appendChild(frame, mainEl)
 
   r.appendChild(frame, renderDocsFooter[R, E](r, footerHtml))
@@ -126,7 +127,7 @@ proc renderSymbolReferencePageHtml*(pageTitle: string; vm: SymbolReferenceVM;
     renderDocsHeaderHtml(pageTitle, search, theme, siteLogo, logoHref, chrome) &
     "<main id=\"" & regionId(prMain) & "\" class=\"" & mainClass & " " & mainReferenceClass &
       "\" tabindex=\"-1\">" &
-      renderSymbolReferenceHtml(vm) &
+      renderSymbolReferenceHtml(vm, renderSidebarExtrasHtml(chrome, theme)) &
     "</main>" &
     renderDocsFooterHtml(footerHtml) &
     renderSearchOverlayHtml(SearchViewModel(), search = serverSearch) &

@@ -370,13 +370,17 @@ proc buildNavPages*(manifest: RouteManifest;
   var pages: seq[NavPage] = @[]
   for entry in manifest.entries:
     if entry.pageKind in {pkApiReference, pkSymbolReference, pkCliReference, pkRpcReference}:
-      let slug = entry.canonicalPath.strip(chars = {'/'})
+      let trimmed = entry.canonicalPath.strip(chars = {'/'})
+      let slashIdx = trimmed.find('/')
+      let (sec, slug) =
+        if slashIdx > 0: (trimmed[0 ..< slashIdx], trimmed[slashIdx + 1 .. ^1])
+        else: ("", trimmed)
       let title =
         if entry.meta.title.len > 0: entry.meta.title
         elif slug.len > 0: humanizeKey(slug)
         else: "Reference"
       pages.add NavPage(routePath: entry.canonicalPath, title: title,
-                        section: "", order: 10, slug: slug)
+                        section: sec, order: 1, slug: slug)
       continue
     try:
       let ce = loadEntry(entry.meta.contentPath)

@@ -4,6 +4,7 @@
 ##
 ## Used by both `components/rpc_reference.nim` and `components/api_reference.nim`.
 
+import std/strutils
 import isonim/ssr/escape
 import ../core/schema_tree_vm
 import ../core/url_safety
@@ -31,6 +32,56 @@ const
   schemaDetailsClass* = "docs-schema-details"
   schemaSummaryClass* = "docs-schema-summary"
   schemaCycleLinkClass* = "docs-schema-cycle-link"
+
+# --- Shared inline-code prose helper (SSR/DOM byte-identical) -------------
+
+proc appendInlineCode*[R, E](r: R; parent: E; text: string) =
+  var i = 0
+  let n = text.len
+  while i < n:
+    let openPos = text.find('`', i)
+    if openPos < 0:
+      r.appendChild(parent, r.createTextNode(text[i .. ^1]))
+      break
+    let isDouble = openPos + 1 < n and text[openPos + 1] == '`'
+    let delim = if isDouble: "``" else: "`"
+    let contentStart = openPos + delim.len
+    let closePos = text.find(delim, contentStart)
+    if closePos < 0:
+      r.appendChild(parent, r.createTextNode(text[i .. ^1]))
+      break
+    if openPos > i:
+      r.appendChild(parent, r.createTextNode(text[i ..< openPos]))
+    let inner = text[contentStart ..< closePos]
+    if inner.len > 0:
+      let codeEl = r.createElement("code")
+      r.setAttribute(codeEl, "class", "docs-sym-inline-code docs-no-ligatures")
+      r.appendChild(codeEl, r.createTextNode(inner))
+      r.appendChild(parent, codeEl)
+    i = closePos + delim.len
+
+proc inlineCodeHtml*(text: string): string =
+  var i = 0
+  let n = text.len
+  while i < n:
+    let openPos = text.find('`', i)
+    if openPos < 0:
+      result.add escapeHtml(text[i .. ^1])
+      break
+    let isDouble = openPos + 1 < n and text[openPos + 1] == '`'
+    let delim = if isDouble: "``" else: "`"
+    let contentStart = openPos + delim.len
+    let closePos = text.find(delim, contentStart)
+    if closePos < 0:
+      result.add escapeHtml(text[i .. ^1])
+      break
+    if openPos > i:
+      result.add escapeHtml(text[i ..< openPos])
+    let inner = text[contentStart ..< closePos]
+    if inner.len > 0:
+      result.add "<code class=\"docs-sym-inline-code docs-no-ligatures\">" &
+        escapeHtml(inner) & "</code>"
+    i = closePos + delim.len
 
 # --- Tree mode (MockRenderer / browser DOM) -------------------------------
 
@@ -117,7 +168,7 @@ proc renderSchemaRow[R, E](r: R; row: SchemaTreeRow): E =
   if row.description.len > 0:
     let desc = r.createElement("p")
     r.setAttribute(desc, "class", schemaRowDescClass)
-    r.appendChild(desc, r.createTextNode(row.description))
+    appendInlineCode[R, E](r, desc, row.description)
     r.appendChild(item, desc)
 
   if row.constraintChips.len > 0 or row.defaultJson.len > 0 or row.exampleJson.len > 0:
@@ -252,7 +303,7 @@ proc schemaRowHtml(row: SchemaTreeRow): string =
   result.add "</div>"
 
   if row.description.len > 0:
-    result.add "<p class=\"" & schemaRowDescClass & "\">" & escapeHtml(row.description) & "</p>"
+    result.add "<p class=\"" & schemaRowDescClass & "\">" & inlineCodeHtml(row.description) & "</p>"
 
   if row.constraintChips.len > 0 or row.defaultJson.len > 0 or row.exampleJson.len > 0:
     result.add "<div class=\"" & schemaConstraintsClass & "\">"

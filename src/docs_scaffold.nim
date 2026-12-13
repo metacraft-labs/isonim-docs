@@ -47,7 +47,8 @@ proc buildDocsSite*(cfg: DocsConfig;
                     contentDir = "content";
                     docsTokensCss = "";
                     clientEntry = "";
-                    staticDir = "static"): int =
+                    staticDir = "static";
+                    manifest: RouteManifest = RouteManifest()): int =
   ## Builds `contentDir` into `public/` with the framework SSG, prepending
   ## `docsTokensCss` (the design-system token layer) onto the composed
   ## stylesheet, compiling `clientEntry` into the hashed `assets/app.js`, then
@@ -55,7 +56,10 @@ proc buildDocsSite*(cfg: DocsConfig;
   ## the hash/purge pass so `url(/assets/...)` refs resolve. Returns the page
   ## count. A site with extra post-build steps (e.g. legacy-URL redirects) calls
   ## this and then does its own work on `public/`.
-  result = buildSite(contentDir = contentDir, cfg = cfg,
+  let effManifest =
+    if manifest.entries.len > 0: manifest
+    else: buildManifestFromContent(contentDir)
+  result = buildSite(contentDir = contentDir, manifest = effManifest, cfg = cfg,
                      docsTokensCss = docsTokensCss, clientEntry = clientEntry)
   if staticDir.len > 0 and dirExists(staticDir):
     copyDir(staticDir, "public" / "assets")

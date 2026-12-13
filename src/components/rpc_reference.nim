@@ -55,7 +55,8 @@ proc addTd[R, E](r: R; tr: E; tag, txt: string; cls = "") =
   r.appendChild(td, r.createTextNode(txt))
   r.appendChild(tr, td)
 
-proc renderRpcNav[R, E](r: R; vm: RpcMcpReferenceVM; groups: seq[RpcNamespaceGroup]): E =
+proc renderRpcNav[R, E](r: R; vm: RpcMcpReferenceVM; groups: seq[RpcNamespaceGroup];
+                        sidebarExtras: proc(nav: E) = nil): E =
   let nav = r.createElement("nav")
   r.setAttribute(nav, "class", rpcNavClass)
   r.setAttribute(nav, "aria-label", "Protocol namespaces")
@@ -114,6 +115,8 @@ proc renderRpcNav[R, E](r: R; vm: RpcMcpReferenceVM; groups: seq[RpcNamespaceGro
     r.appendChild(sec, ul)
     r.appendChild(tree, sec)
   r.appendChild(nav, tree)
+  if sidebarExtras != nil:
+    sidebarExtras(nav)
   nav
 
 proc renderErrorTable[R, E](r: R; rows: seq[RpcErrorRow]): E =
@@ -200,7 +203,7 @@ proc renderRpcEntry[R, E](r: R; evm: RpcEntryViewModel): E =
   if e.description.len > 0 and e.description != e.summary:
     let p = r.createElement("p")
     r.setAttribute(p, "class", "docs-rpc-desc")
-    r.appendChild(p, r.createTextNode(e.description))
+    appendInlineCode[R, E](r, p, e.description)
     r.appendChild(sec, p)
 
   if evm.hasInputSchema:
@@ -318,7 +321,8 @@ proc renderRpcRail[R, E](r: R; vm: RpcMcpReferenceVM; entries: seq[RpcEntryViewM
 
   rail
 
-proc renderRpcReference*[R, E](r: R; vm: RpcMcpReferenceVM): E =
+proc renderRpcReference*[R, E](r: R; vm: RpcMcpReferenceVM;
+                               sidebarExtras: proc(nav: E) = nil): E =
   let groups = vm.namespaceTree.val
   let entries = vm.visibleEntries.val
   let errRows = vm.errorCatalog.val
@@ -334,7 +338,7 @@ proc renderRpcReference*[R, E](r: R; vm: RpcMcpReferenceVM): E =
       vm.errors.join("; ")))
     r.appendChild(layout, err)
 
-  r.appendChild(layout, renderRpcNav[R, E](r, vm, groups))
+  r.appendChild(layout, renderRpcNav[R, E](r, vm, groups, sidebarExtras))
 
   let mainCol = r.createElement("div")
   r.setAttribute(mainCol, "class", rpcContentClass)
@@ -346,15 +350,23 @@ proc renderRpcReference*[R, E](r: R; vm: RpcMcpReferenceVM): E =
     if vm.spec.description.len > 0:
       let p = r.createElement("p")
       r.setAttribute(p, "class", "docs-rpc-overview-desc")
-      r.appendChild(p, r.createTextNode(vm.spec.description))
+      appendInlineCode[R, E](r, p, vm.spec.description)
       r.appendChild(metaCard, p)
-    let bar = r.createElement("div")
-    r.setAttribute(bar, "class", "docs-rpc-chips")
-    for t in vm.spec.transports:
-      r.appendChild(bar, makeBadge[R, E](r, "docs-badge-dir-s2c", "TRANSPORT: " & transportLabel(t)))
+    if vm.spec.transports.len > 0:
+      let bar = r.createElement("div")
+      r.setAttribute(bar, "class", "docs-rpc-chips")
+      for t in vm.spec.transports:
+        r.appendChild(bar, makeBadge[R, E](r, "docs-badge-dir-s2c", "TRANSPORT: " & transportLabel(t)))
+      r.appendChild(metaCard, bar)
     if vm.spec.authSummary.len > 0:
-      r.appendChild(bar, makeBadge[R, E](r, "docs-badge-dir-c2s", "AUTH: " & vm.spec.authSummary))
-    r.appendChild(metaCard, bar)
+      let note = r.createElement("div")
+      r.setAttribute(note, "class", "docs-rpc-auth-note")
+      r.appendChild(note, makeBadge[R, E](r, "docs-badge-dir-c2s", "AUTH"))
+      let txt = r.createElement("span")
+      r.setAttribute(txt, "class", "docs-rpc-auth-text")
+      appendInlineCode[R, E](r, txt, vm.spec.authSummary)
+      r.appendChild(note, txt)
+      r.appendChild(metaCard, note)
     r.appendChild(mainCol, metaCard)
 
   for evm in entries:
@@ -380,7 +392,8 @@ proc renderRpcReference*[R, E](r: R; vm: RpcMcpReferenceVM): E =
 proc badgeHtml(cls, label: string): string =
   "<span class=\"docs-badge " & cls & "\">" & escapeHtml(label) & "</span>"
 
-proc rpcNavHtml(vm: RpcMcpReferenceVM; groups: seq[RpcNamespaceGroup]): string =
+proc rpcNavHtml(vm: RpcMcpReferenceVM; groups: seq[RpcNamespaceGroup];
+                sidebarExtrasHtml = ""): string =
   result = "<nav class=\"" & rpcNavClass & "\" aria-label=\"Protocol namespaces\">" &
     "<div class=\"docs-ref-nav-header\"><span class=\"docs-ref-nav-title\">" &
     escapeHtml(protocolLabel(vm.spec.protocol)) & "</span>"
@@ -402,7 +415,7 @@ proc rpcNavHtml(vm: RpcMcpReferenceVM; groups: seq[RpcNamespaceGroup]): string =
         curAttr & ">" & badgeHtml(dCls & " docs-badge-compact", dShort) &
         "<span class=\"docs-rpc-nav-name docs-no-ligatures\">" & escapeHtml(item.name) & "</span></a></li>"
     result.add "</ul></div>"
-  result.add "</div></nav>"
+  result.add "</div>" & sidebarExtrasHtml & "</nav>"
 
 proc errorTableHtml(rows: seq[RpcErrorRow]): string =
   result = "<div class=\"docs-ref-table-wrap\"><table class=\"" & rpcErrorTableClass &
@@ -445,7 +458,7 @@ proc rpcEntryHtml(evm: RpcEntryViewModel): string =
   if e.summary.len > 0:
     result.add "<p class=\"docs-rpc-summary\">" & escapeHtml(e.summary) & "</p>"
   if e.description.len > 0 and e.description != e.summary:
-    result.add "<p class=\"docs-rpc-desc\">" & escapeHtml(e.description) & "</p>"
+    result.add "<p class=\"docs-rpc-desc\">" & inlineCodeHtml(e.description) & "</p>"
 
   if evm.hasInputSchema:
     result.add "<h3 class=\"docs-ref-subheading\">" &
@@ -505,7 +518,7 @@ proc rpcRailHtml(vm: RpcMcpReferenceVM; entries: seq[RpcEntryViewModel]): string
       "\">" & escapeHtml(activeCode) & "</code></pre></div>"
   result.add "</aside>"
 
-proc renderRpcReferenceHtml*(vm: RpcMcpReferenceVM): string =
+proc renderRpcReferenceHtml*(vm: RpcMcpReferenceVM; sidebarExtrasHtml = ""): string =
   let groups = vm.namespaceTree.val
   let entries = vm.visibleEntries.val
   let errRows = vm.errorCatalog.val
@@ -513,18 +526,22 @@ proc renderRpcReferenceHtml*(vm: RpcMcpReferenceVM): string =
   if vm.errors.len > 0:
     result.add "<div class=\"" & rpcErrorClass & "\">This protocol specification could not be fully parsed: " &
       escapeHtml(vm.errors.join("; ")) & "</div>"
-  result.add rpcNavHtml(vm, groups)
+  result.add rpcNavHtml(vm, groups, sidebarExtrasHtml)
   result.add "<div class=\"" & rpcContentClass & "\">"
   if vm.spec.description.len > 0 or vm.spec.transports.len > 0 or vm.spec.authSummary.len > 0:
     result.add "<div class=\"docs-rpc-overview\">"
     if vm.spec.description.len > 0:
-      result.add "<p class=\"docs-rpc-overview-desc\">" & escapeHtml(vm.spec.description) & "</p>"
-    result.add "<div class=\"docs-rpc-chips\">"
-    for t in vm.spec.transports:
-      result.add badgeHtml("docs-badge-dir-s2c", "TRANSPORT: " & transportLabel(t))
+      result.add "<p class=\"docs-rpc-overview-desc\">" & inlineCodeHtml(vm.spec.description) & "</p>"
+    if vm.spec.transports.len > 0:
+      result.add "<div class=\"docs-rpc-chips\">"
+      for t in vm.spec.transports:
+        result.add badgeHtml("docs-badge-dir-s2c", "TRANSPORT: " & transportLabel(t))
+      result.add "</div>"
     if vm.spec.authSummary.len > 0:
-      result.add badgeHtml("docs-badge-dir-c2s", "AUTH: " & vm.spec.authSummary)
-    result.add "</div></div>"
+      result.add "<div class=\"docs-rpc-auth-note\">" &
+        badgeHtml("docs-badge-dir-c2s", "AUTH") &
+        "<span class=\"docs-rpc-auth-text\">" & inlineCodeHtml(vm.spec.authSummary) & "</span></div>"
+    result.add "</div>"
   for evm in entries:
     result.add rpcEntryHtml(evm)
   if errRows.len > 0:

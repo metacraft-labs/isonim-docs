@@ -140,7 +140,7 @@ proc metacraftBrandTokens*(): TokenSet =
 proc metacraftDocsTokenLayer*(): DocsTokenLayer =
   loadDocsTokenLayer(metacraftTokensJson)
 
-proc metacraftTokensCss*(defaultMode: Theme = thDark;
+proc metacraftTokensCss*(defaultMode: Theme = thLight;
                          ts: TokenSet = metacraftBrandTokens()): string =
   emitTokensCss(metacraftDocsTokenLayer(), ts, defaultMode = defaultMode)
 
@@ -200,8 +200,8 @@ proc verifyMetacraftContrast*(ts: TokenSet = metacraftBrandTokens()): seq[string
     let s2 = resolveVar(layer, ts, "--docs-bg-raised", dark)
     let codeBg = resolveVar(layer, ts, "--docs-code-bg", dark)
     let hlBg =
-      if dark: compositeRgbaOverHex(129, 140, 248, 0.14, codeBg)
-      else: compositeRgbaOverHex(79, 70, 229, 0.08, codeBg)
+      if dark: compositeRgbaOverHex(136, 164, 242, 0.14, codeBg)
+      else: compositeRgbaOverHex(65, 104, 204, 0.09, codeBg)
 
     # Reading text & code (AAA >= 7.0)
     checkPair(m, "--docs-fg on S0", resolveVar(layer, ts, "--docs-fg", dark), s0, 7.0, result)

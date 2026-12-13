@@ -83,8 +83,16 @@ proc parseGriffeJson*(raw: string; fallbackName: string = ""): SymbolIngest =
             pStrs.add piece
             pDocs.add SymbolParamDoc(name: pn,
               typeTokens: (if pt.len > 0: tokenizeSignature(pt, slPython) else: @[]),
-              defaultVal: pd)
+              defaultVal: pd,
+              description: jStr(p, "description"))
         let ret = jStr(mNode, "returns")
+        let retDoc = jStr(mNode, "return_doc")
+        var raisesList: seq[string] = @[]
+        if mNode.hasKey("raises") and mNode["raises"].kind == JArray:
+          for errNode in mNode["raises"].items:
+            let es = errNode.getStr("")
+            if es.len > 0:
+              raisesList.add es
         let prefix = if sbAsync in badges: "async def " else: "def "
         let sig = prefix & nm & "(" & pStrs.join(", ") & ")" &
           (if ret.len > 0: " -> " & ret else: "")
@@ -99,6 +107,8 @@ proc parseGriffeJson*(raw: string; fallbackName: string = ""): SymbolIngest =
           signatureTokens: tokenizeSignature(sig, slPython),
           params: pDocs,
           returnTokens: (if ret.len > 0: tokenizeSignature(ret, slPython) else: @[]),
+          returnDoc: retDoc,
+          raisesOrErrors: raisesList,
           docstringMd: pyDocstring(mNode), ownerType: ownerType)
 
   visitMembers(doc["members"], "")

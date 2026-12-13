@@ -188,8 +188,8 @@ proc badgeHtml(cls, label: string; titleAttr = ""): string =
   "<span class=\"docs-badge " & cls & "\"" & tAttr & ">" & escapeHtml(label) & "</span>"
 
 proc appendInlineCode[R, E](r: R; parent: E; text: string) =
-  ## Renders inline backtick spans `` `code` `` as `<code class="docs-sym-inline-code">`
-  ## while preserving plain text identically on unmatched backticks.
+  ## Renders inline backtick spans `` `code` `` and `` ``code`` `` as
+  ## `<code class="docs-sym-inline-code">` while preserving plain text on unmatched backticks.
   var i = 0
   let n = text.len
   while i < n:
@@ -197,17 +197,22 @@ proc appendInlineCode[R, E](r: R; parent: E; text: string) =
     if openPos < 0:
       r.appendChild(parent, r.createTextNode(text[i .. ^1]))
       break
-    let closePos = text.find('`', openPos + 1)
+    let isDouble = openPos + 1 < n and text[openPos + 1] == '`'
+    let delim = if isDouble: "``" else: "`"
+    let contentStart = openPos + delim.len
+    let closePos = text.find(delim, contentStart)
     if closePos < 0:
       r.appendChild(parent, r.createTextNode(text[i .. ^1]))
       break
     if openPos > i:
       r.appendChild(parent, r.createTextNode(text[i ..< openPos]))
-    let codeEl = r.createElement("code")
-    r.setAttribute(codeEl, "class", "docs-sym-inline-code docs-no-ligatures")
-    r.appendChild(codeEl, r.createTextNode(text[openPos + 1 ..< closePos]))
-    r.appendChild(parent, codeEl)
-    i = closePos + 1
+    let inner = text[contentStart ..< closePos]
+    if inner.len > 0:
+      let codeEl = r.createElement("code")
+      r.setAttribute(codeEl, "class", "docs-sym-inline-code docs-no-ligatures")
+      r.appendChild(codeEl, r.createTextNode(inner))
+      r.appendChild(parent, codeEl)
+    i = closePos + delim.len
 
 proc inlineCodeHtml(text: string): string =
   var i = 0
@@ -217,15 +222,20 @@ proc inlineCodeHtml(text: string): string =
     if openPos < 0:
       result.add escapeHtml(text[i .. ^1])
       break
-    let closePos = text.find('`', openPos + 1)
+    let isDouble = openPos + 1 < n and text[openPos + 1] == '`'
+    let delim = if isDouble: "``" else: "`"
+    let contentStart = openPos + delim.len
+    let closePos = text.find(delim, contentStart)
     if closePos < 0:
       result.add escapeHtml(text[i .. ^1])
       break
     if openPos > i:
       result.add escapeHtml(text[i ..< openPos])
-    result.add "<code class=\"docs-sym-inline-code docs-no-ligatures\">" &
-      escapeHtml(text[openPos + 1 ..< closePos]) & "</code>"
-    i = closePos + 1
+    let inner = text[contentStart ..< closePos]
+    if inner.len > 0:
+      result.add "<code class=\"docs-sym-inline-code docs-no-ligatures\">" &
+        escapeHtml(inner) & "</code>"
+    i = closePos + delim.len
 
 proc appendSigTokens[R, E](r: R; parent: E; tokens: seq[SignatureToken]) =
   for tok in tokens:
@@ -273,7 +283,8 @@ proc sigTokensHtml(tokens: seq[SignatureToken]): string =
       else:
         result.add escapeHtml(tok.text)
 
-proc renderRichSymNav[R, E](r: R; vm: SymbolReferenceVM; groups: seq[SymbolNavGroup]): E =
+proc renderRichSymNav[R, E](r: R; vm: SymbolReferenceVM; groups: seq[SymbolNavGroup];
+                            sidebarExtras: proc(nav: E) = nil): E =
   let nav = r.createElement("nav")
   r.setAttribute(nav, "class", "docs-ref-nav " & symNavClass)
   r.setAttribute(nav, "aria-label", "Module symbols")
@@ -329,6 +340,8 @@ proc renderRichSymNav[R, E](r: R; vm: SymbolReferenceVM; groups: seq[SymbolNavGr
       r.appendChild(ul, li)
     r.appendChild(sec, ul)
     r.appendChild(nav, sec)
+  if sidebarExtras != nil:
+    sidebarExtras(nav)
   nav
 
 proc renderRichSymEntry[R, E](r: R; vm: SymbolReferenceVM; sym: SymbolItem): E =
@@ -423,29 +436,67 @@ proc renderRichSymEntry[R, E](r: R; vm: SymbolReferenceVM; sym: SymbolItem): E =
       r.appendChild(tdD, r.createTextNode(if p.defaultVal.len > 0: p.defaultVal else: "—"))
       r.appendChild(tr, tdD)
       let tdDesc = r.createElement("td")
-      r.appendChild(tdDesc, r.createTextNode(if p.description.len > 0: p.description else: "—"))
+      if p.description.len > 0:
+        appendInlineCode[R, E](r, tdDesc, p.description)
+      else:
+        r.appendChild(tdDesc, r.createTextNode("—"))
       r.appendChild(tr, tdDesc)
       r.appendChild(tbody, tr)
     r.appendChild(tbl, tbody)
     r.appendChild(scroller, tbl)
     r.appendChild(sec, scroller)
 
-  # Return & Raises chips
-  if sym.returnTokens.len > 0 or sym.raisesOrErrors.len > 0:
+  # Return & Raises
+  var plainRaises: seq[string] = @[]
+  var detailedRaises: seq[tuple[exc, desc: string]] = @[]
+  for err in sym.raisesOrErrors:
+    let sep = err.find(": ")
+    if sep > 0:
+      detailedRaises.add (err[0 ..< sep].strip(), err[sep + 2 .. ^1].strip())
+    else:
+      plainRaises.add err
+
+  if sym.returnTokens.len > 0 or sym.returnDoc.len > 0 or plainRaises.len > 0:
     let meta = r.createElement("div")
     r.setAttribute(meta, "class", "docs-sym-return-row")
-    if sym.returnTokens.len > 0:
+    if sym.returnTokens.len > 0 or sym.returnDoc.len > 0:
       let rLbl = r.createElement("span")
       r.setAttribute(rLbl, "class", "docs-sym-meta-label")
       r.appendChild(rLbl, r.createTextNode("Returns: "))
       r.appendChild(meta, rLbl)
-      let rCode = r.createElement("code")
-      r.setAttribute(rCode, "class", "docs-no-ligatures")
-      appendSigTokens[R, E](r, rCode, sym.returnTokens)
-      r.appendChild(meta, rCode)
-    for err in sym.raisesOrErrors:
+      if sym.returnTokens.len > 0:
+        let rCode = r.createElement("code")
+        r.setAttribute(rCode, "class", "docs-no-ligatures")
+        appendSigTokens[R, E](r, rCode, sym.returnTokens)
+        r.appendChild(meta, rCode)
+      if sym.returnDoc.len > 0:
+        let rDesc = r.createElement("span")
+        r.setAttribute(rDesc, "class", "docs-sym-return-desc")
+        if sym.returnTokens.len > 0:
+          r.appendChild(rDesc, r.createTextNode(" — "))
+        appendInlineCode[R, E](r, rDesc, sym.returnDoc)
+        r.appendChild(meta, rDesc)
+    for err in plainRaises:
       r.appendChild(meta, makeBadge[R, E](r, "docs-badge-experimental", err))
     r.appendChild(sec, meta)
+
+  if detailedRaises.len > 0:
+    let h3 = r.createElement("h3")
+    r.setAttribute(h3, "class", "docs-ref-subheading")
+    r.appendChild(h3, r.createTextNode("Raises"))
+    r.appendChild(sec, h3)
+    let ul = r.createElement("ul")
+    r.setAttribute(ul, "class", "docs-sym-raises-list")
+    for item in detailedRaises:
+      let li = r.createElement("li")
+      r.setAttribute(li, "class", "docs-sym-raises-item")
+      r.appendChild(li, makeBadge[R, E](r, "docs-badge-experimental docs-no-ligatures", item.exc))
+      let dSp = r.createElement("span")
+      r.setAttribute(dSp, "class", "docs-sym-raises-desc")
+      appendInlineCode[R, E](r, dSp, item.desc)
+      r.appendChild(li, dSp)
+      r.appendChild(ul, li)
+    r.appendChild(sec, ul)
 
   # Inline collapsible source snippet (<details> zero-JS fallback)
   if sym.source.code.len > 0:
@@ -492,7 +543,8 @@ proc renderRichSymEntry[R, E](r: R; vm: SymbolReferenceVM; sym: SymbolItem): E =
 
   sec
 
-proc renderSymbolReference*[R, E](r: R; vm: SymbolReferenceVM): E =
+proc renderSymbolReference*[R, E](r: R; vm: SymbolReferenceVM;
+                                  sidebarExtras: proc(nav: E) = nil): E =
   let groups = vm.navGroups.val
   let syms = vm.visibleSymbols.val
 
@@ -506,7 +558,7 @@ proc renderSymbolReference*[R, E](r: R; vm: SymbolReferenceVM): E =
       vm.errors.join("; ")))
     r.appendChild(layout, errBox)
 
-  r.appendChild(layout, renderRichSymNav[R, E](r, vm, groups))
+  r.appendChild(layout, renderRichSymNav[R, E](r, vm, groups, sidebarExtras))
 
   let content = r.createElement("div")
   r.setAttribute(content, "class", "docs-ref-main " & symContentClass)
@@ -561,7 +613,8 @@ proc renderSymbolReference*[R, E](r: R; vm: SymbolReferenceVM): E =
 
 # --- SSR string mode for `SymbolReferenceVM` (byte-for-byte identical) ----
 
-proc richSymNavHtml(vm: SymbolReferenceVM; groups: seq[SymbolNavGroup]): string =
+proc richSymNavHtml(vm: SymbolReferenceVM; groups: seq[SymbolNavGroup];
+                    sidebarExtrasHtml = ""): string =
   result = "<nav class=\"docs-ref-nav " & symNavClass & "\" aria-label=\"Module symbols\">" &
     "<div class=\"docs-ref-nav-header\"><span class=\"docs-ref-nav-title docs-no-ligatures\">" &
     escapeHtml(vm.title()) & "</span>" &
@@ -584,7 +637,7 @@ proc richSymNavHtml(vm: SymbolReferenceVM; groups: seq[SymbolNavGroup]): string 
           "×" & $cl.overloadCount, $cl.overloadCount & " overloads")
       result.add "</a></li>"
     result.add "</ul></div>"
-  result.add "</nav>"
+  result.add sidebarExtrasHtml & "</nav>"
 
 proc richSymEntryHtml(vm: SymbolReferenceVM; sym: SymbolItem): string =
   result = "<section class=\"" & symEntryClass & "\" id=\"" & escapeAttr(sym.anchorId) &
@@ -619,17 +672,39 @@ proc richSymEntryHtml(vm: SymbolReferenceVM; sym: SymbolItem): string =
       result.add "<tr><td class=\"docs-mono\">" & escapeHtml(p.name) &
         "</td><td class=\"docs-mono docs-no-ligatures\">" & sigTokensHtml(p.typeTokens) &
         "</td><td class=\"docs-mono\">" & escapeHtml(if p.defaultVal.len > 0: p.defaultVal else: "—") &
-        "</td><td>" & escapeHtml(if p.description.len > 0: p.description else: "—") & "</td></tr>"
+        "</td><td>" & (if p.description.len > 0: inlineCodeHtml(p.description) else: "—") & "</td></tr>"
     result.add "</tbody></table></div>"
 
-  if sym.returnTokens.len > 0 or sym.raisesOrErrors.len > 0:
+  var plainRaises: seq[string] = @[]
+  var detailedRaises: seq[tuple[exc, desc: string]] = @[]
+  for err in sym.raisesOrErrors:
+    let sep = err.find(": ")
+    if sep > 0:
+      detailedRaises.add (err[0 ..< sep].strip(), err[sep + 2 .. ^1].strip())
+    else:
+      plainRaises.add err
+
+  if sym.returnTokens.len > 0 or sym.returnDoc.len > 0 or plainRaises.len > 0:
     result.add "<div class=\"docs-sym-return-row\">"
-    if sym.returnTokens.len > 0:
-      result.add "<span class=\"docs-sym-meta-label\">Returns: </span>" &
-        "<code class=\"docs-no-ligatures\">" & sigTokensHtml(sym.returnTokens) & "</code>"
-    for err in sym.raisesOrErrors:
+    if sym.returnTokens.len > 0 or sym.returnDoc.len > 0:
+      result.add "<span class=\"docs-sym-meta-label\">Returns: </span>"
+      if sym.returnTokens.len > 0:
+        result.add "<code class=\"docs-no-ligatures\">" & sigTokensHtml(sym.returnTokens) & "</code>"
+      if sym.returnDoc.len > 0:
+        let sepTxt = if sym.returnTokens.len > 0: " — " else: ""
+        result.add "<span class=\"docs-sym-return-desc\">" & sepTxt &
+          inlineCodeHtml(sym.returnDoc) & "</span>"
+    for err in plainRaises:
       result.add badgeHtml("docs-badge-experimental", err)
     result.add "</div>"
+
+  if detailedRaises.len > 0:
+    result.add "<h3 class=\"docs-ref-subheading\">Raises</h3><ul class=\"docs-sym-raises-list\">"
+    for item in detailedRaises:
+      result.add "<li class=\"docs-sym-raises-item\">" &
+        badgeHtml("docs-badge-experimental docs-no-ligatures", item.exc) &
+        "<span class=\"docs-sym-raises-desc\">" & inlineCodeHtml(item.desc) & "</span></li>"
+    result.add "</ul>"
 
   if sym.source.code.len > 0:
     let openAttr = if sym.anchorId in vm.expandedSourceIds.val: " open=\"open\"" else: ""
@@ -653,14 +728,14 @@ proc richSymEntryHtml(vm: SymbolReferenceVM; sym: SymbolItem): string =
     result.add "</div>"
   result.add "</section>"
 
-proc renderSymbolReferenceHtml*(vm: SymbolReferenceVM): string =
+proc renderSymbolReferenceHtml*(vm: SymbolReferenceVM; sidebarExtrasHtml = ""): string =
   let groups = vm.navGroups.val
   let syms = vm.visibleSymbols.val
   result = "<div class=\"" & symRichLayoutClass & "\" data-ref-kind=\"symbol\">"
   if vm.errors.len > 0:
     result.add "<div class=\"" & symErrorClass & "\">This symbol artifact could not be fully parsed: " &
       escapeHtml(vm.errors.join("; ")) & "</div>"
-  result.add richSymNavHtml(vm, groups)
+  result.add richSymNavHtml(vm, groups, sidebarExtrasHtml)
   result.add "<div class=\"docs-ref-main " & symContentClass & "\">"
   result.add "<header class=\"docs-sym-module-head\"><h1 class=\"docs-sym-module-title docs-no-ligatures\">" &
     escapeHtml(vm.title()) & "</h1>" & badgeHtml("docs-badge-dir-c2s", langLabel(vm.module.lang)) & "</header>"

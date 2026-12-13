@@ -34,7 +34,8 @@ proc renderRpcReferencePage*[R, E](r: R; pageTitle: string; vm: RpcMcpReferenceV
   r.setAttribute(mainEl, "id", regionId(prMain))
   r.setAttribute(mainEl, "class", mainClass & " " & mainReferenceClass)
   r.setAttribute(mainEl, "tabindex", "-1")
-  r.appendChild(mainEl, renderRpcReference[R, E](r, vm))
+  r.appendChild(mainEl, renderRpcReference[R, E](r, vm,
+    sidebarExtrasOf[R, E](r, chrome, theme)))
   if rawSpecJson.len > 0:
     let island = r.createElement("script")
     r.setAttribute(island, "type", "application/json")
@@ -65,7 +66,7 @@ proc renderRpcReferencePageHtml*(pageTitle: string; vm: RpcMcpReferenceVM;
     renderDocsHeaderHtml(pageTitle, search, theme, siteLogo, logoHref, chrome) &
     "<main id=\"" & regionId(prMain) & "\" class=\"" & mainClass & " " & mainReferenceClass &
       "\" tabindex=\"-1\">" &
-      renderRpcReferenceHtml(vm) &
+      renderRpcReferenceHtml(vm, renderSidebarExtrasHtml(chrome, theme)) &
       islandHtml &
     "</main>" &
     renderDocsFooterHtml(footerHtml) &
