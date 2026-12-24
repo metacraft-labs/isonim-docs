@@ -39,18 +39,26 @@ suite "real configured content graph":
       check "index.md:1:" in e.msg
     check enforced
 
-    # No hooks means literal heading/table syntax in both rendering and checks.
+    # Without hooks a heading with math stays literal in rendering and checks.
+    # Table cells are inline content either way (GFM), so the link in the cell
+    # is rendered and its broken target is reported.
     let plain = renderRoute("/", work, manifest, strictRenderErrors = true)
     check "<math " notin plain.html
     check "href=\"/missing" notin plain.html
-    check "href=\"/absent" notin plain.html
-    check checkContentGraph(work, manifest).len == 0
-    validateContentGraph(work, manifest)
+    check "href=\"/absent/\"" in plain.html
+    let plainIssues = checkContentGraph(work, manifest)
+    check plainIssues.len == 1
+    if plainIssues.len == 1:
+      check plainIssues[0].kind == riUnknownRoute
+      check plainIssues[0].targetHref == "/absent"
+    expect BrokenReferenceError:
+      validateContentGraph(work, manifest)
 
   test "configured static build validates with its host and preserves published bytes":
     let work = createTempDir("docs-math-build-references-", "")
     defer: removeDir(work)
-    writeFile(work / "index.md", "# Title\n\n| $h$ |\n| --- |\n| [lost](absent.md) |\n")
+    # In a heading with math, which only a build that passes its host reads.
+    writeFile(work / "index.md", "# Title\n\n## $x$ [lost](absent.md)\n")
     let output = work / "published"
     createDir(output)
     writeFile(output / "index.html", "previous published bytes")
