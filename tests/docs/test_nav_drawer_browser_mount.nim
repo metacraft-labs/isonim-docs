@@ -409,6 +409,14 @@ proc findFocusable(root: Node): seq[Element] =
   for c in root.childNodes:
     result.add findFocusable(c)
 
+proc findFirstAnchor(root: Node): Element =
+  if root.isNodeNil: return
+  if root.nodeType == 1 and tagOf(root) == "a":
+    return Element(root)
+  for c in root.childNodes:
+    let found = findFirstAnchor(c)
+    if not found.isNodeNil: return found
+
 proc dispatchClickEvent(e: Element) {.importcpp:
   "#.dispatchEvent({type: 'click', button: 0, preventDefault: function(){}})".}
 
@@ -451,15 +459,27 @@ suite "docs JS <768px hamburger drawer (Tier 3, JS-target, M5 corrective deliver
     check attrOf(Node(toggleEl), "aria-expanded") == "true"
     check activeElementIs(first)
 
-    # --- Tab on the last focusable wraps to the first (forward trap) --
+    # --- Tab on the last focusable wraps to the menu button -----------
+    # The button stays above the open panel, so the trap includes it.
     focusEl(last)
     check activeElementIs(last)
     dispatchKeydownEvent(bodyEl, "Tab", false)
-    check activeElementIs(first)
+    check activeElementIs(toggleEl)
 
-    # --- Shift+Tab on the first focusable wraps to the last -----------
-    dispatchKeydownEvent(bodyEl, "Tab", true)
+    # --- Shift+Tab on the menu button wraps to the last focusable -----
+    dispatchKeydownEvent(toggleEl, "Tab", true)
     check activeElementIs(last)
+
+    # --- a link inside the drawer closes it ---------------------------
+    let drawerLink = findFirstAnchor(Node(bodyEl))
+    require not Node(drawerLink).isNodeNil
+    dispatchClickEvent(drawerLink)
+    check attrOf(Node(bodyEl), "data-open") == "false"
+    check attrOf(Node(toggleEl), "aria-expanded") == "false"
+    check activeElementIs(toggleEl)
+    dispatchClickEvent(toggleEl)
+    check attrOf(Node(bodyEl), "data-open") == "true"
+    check activeElementIs(first)
 
     # --- Escape closes the drawer and returns focus to the toggle -----
     dispatchKeydownEvent(bodyEl, "Escape", false)

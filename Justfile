@@ -99,6 +99,8 @@ docs-test-c:
     {{rq}} nim c -r tests/docs/test_i18n_renderroute.nim
     {{rq}} nim c -r tests/docs/test_plugin_hooks.nim
     {{rq}} nim c -r tests/docs/test_dev_server.nim
+    {{rq}} nim c -r tests/docs/test_viewport_meta.nim
+    {{rq}} nim c -r tests/docs/test_phone_nav_drawer.nim
     {{rq}} nim c -r tests/docs/test_cli.nim
     {{rq}} nim c -r tests/docs/test_cli_serve.nim
     {{rq}} nim c -r tests/docs/test_cli_serve_binary.nim
