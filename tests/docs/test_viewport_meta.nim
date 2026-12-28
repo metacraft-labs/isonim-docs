@@ -143,3 +143,46 @@ Alpha body.
       checkViewport(content.body)
       let overlay = renderErrorOverlay("/guide/alpha", "boom")
       checkViewport(overlay)
+
+  test "footer text that mentions name=viewport does not suppress the head tag":
+    withFixtureDir:
+      writeFixtureFile(fixtureDir, "index.md", "# Home\n\nHome body.")
+      let manifest = newRouteManifest(@[
+        newRouteEntry("/", pkMarkdown, meta = RouteMeta(title: "Home", contentPath: "index.md")),
+      ])
+      var cfg = docsConfig()
+      cfg.footerHtml = "<p>name=\"viewport\"</p>"
+      let page = renderRoute("/", fixtureDir, manifest, cfg)
+      check page.status == 200
+      let headEnd = page.html.find("</head>")
+      check headEnd > 0
+      let head = page.html[0 ..< headEnd]
+      check head.contains("<meta name=\"viewport\"")
+      check page.html.contains(cfg.footerHtml)
+      check not head.contains("maximum-scale")
+      check not head.contains("user-scalable=no")
+
+  test "a plugin viewport meta with spaces around equals is recognised and not duplicated":
+    withFixtureDir:
+      writeFixtureFile(fixtureDir, "index.md", "# Home\n\nHome body.")
+      let manifest = newRouteManifest(@[
+        newRouteEntry("/", pkMarkdown, meta = RouteMeta(title: "Home", contentPath: "index.md")),
+      ])
+      var host = PluginHost()
+      host.registerPlugin(Plugin(
+        name: "spaced-viewport",
+        onRender: proc(html: string): string =
+          html.replace("<meta charset=\"utf-8\" />",
+            "<meta charset=\"utf-8\" /><meta name = \"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\" />")))
+      let page = renderRoute("/", fixtureDir, manifest, docsConfig(), host = host)
+      check page.status == 200
+      check page.html.contains("name = \"viewport\"")
+      check page.html.contains("viewport-fit=cover")
+      check not page.html.contains(viewportTag)
+      let headEnd = page.html.find("</head>")
+      check headEnd > 0
+      let head = page.html[0 ..< headEnd]
+      check head.count("<meta") >= 2
+      check head.count("viewport") == 1
+      check not page.html.contains("maximum-scale")
+      check not page.html.contains("user-scalable=no")
