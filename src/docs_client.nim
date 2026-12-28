@@ -5,7 +5,8 @@
 ##   1. `:::tabs` switching (click + ArrowLeft/ArrowRight/Home/End ARIA keys)
 ##   2. `Copy code` clipboard button (`navigator.clipboard.writeText` + reset)
 ##   3. Collapsible sidebar sections persisted in `localStorage`
-##   4. `<768px` mobile hamburger navigation drawer with focus trap + `Escape`
+##   4. `<768px` mobile hamburger navigation drawer with focus trap, `Escape`,
+##      and close on a link click
 ##   5. `#docs-theme-toggle` dark/light mode switch persisted in `localStorage`
 ##   6. `#docs-search-input` live search + `/` or `Cmd/Ctrl+K` focus + `Escape`
 ##
@@ -203,6 +204,14 @@ proc findFocusableElements(root: Node): seq[Element] =
   for child in root.childNodes:
     result.add findFocusableElements(child)
 
+proc findAnchors(root: Node): seq[Element] =
+  if root.isNodeNil: return
+  if root.nodeType == 1:
+    let el = Element(root)
+    if ($el.tagName).toLowerAscii == "a": result.add el
+  for child in root.childNodes:
+    result.add findAnchors(child)
+
 proc wireNavDrawer*[R](r: R; root: Node) =
   let toggles = findAllElementsByClass(root, cstring(navDrawerToggleClass))
   let bodies = findAllElementsByClass(root, cstring(navDrawerBodyClass))
@@ -212,6 +221,12 @@ proc wireNavDrawer*[R](r: R; root: Node) =
 
   proc isOpen(): bool =
     ($attrOrEmpty(bodyEl, "data-open")) == "true"
+
+  proc trapFocusables(): seq[Element] =
+    ## The menu button stays above the open panel, so it is part of the
+    ## tab cycle while the drawer is open.
+    result.add toggleEl
+    result.add findFocusableElements(Node(bodyEl))
 
   proc setOpen(open: bool) =
     setAttribute(bodyEl, "data-open", cstring(if open: "true" else: "false"))
@@ -223,11 +238,11 @@ proc wireNavDrawer*[R](r: R; root: Node) =
       focusElement(toggleEl)
 
   proc onToggleClick(ev: Event) = setOpen(not isOpen())
-  proc onBodyKeydown(ev: Event) =
+  proc onDrawerKeydown(ev: Event) =
     case $eventKey(ev)
     of "Escape": setOpen(false)
     of "Tab":
-      let focusables = findFocusableElements(Node(bodyEl))
+      let focusables = trapFocusables()
       if focusables.len == 0: return
       let first = focusables[0]
       let last = focusables[^1]
@@ -241,8 +256,16 @@ proc wireNavDrawer*[R](r: R; root: Node) =
           focusElement(first)
     else: discard
 
+  proc onDrawerLinkClick(ev: Event) =
+    ## A link inside the open menu, including a same-page hash link, closes
+    ## the drawer so the destination is visible.
+    if isOpen(): setOpen(false)
+
   r.addEventListener(toggleEl, "click", onToggleClick)
-  r.addEventListener(bodyEl, "keydown", onBodyKeydown)
+  r.addEventListener(toggleEl, "keydown", onDrawerKeydown)
+  r.addEventListener(bodyEl, "keydown", onDrawerKeydown)
+  for a in findAnchors(Node(bodyEl)):
+    r.addEventListener(a, "click", onDrawerLinkClick)
 
 # --- 5. Theme toggle (#docs-theme-toggle) ----------------------------------
 

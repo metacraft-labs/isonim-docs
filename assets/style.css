@@ -297,6 +297,10 @@ a:hover {
     color: var(--docs-fg);
     font: inherit;
     cursor: pointer;
+    /* Stay above the open drawer (`z-index: 50`) so a tap on this button
+     * can close the menu. The open panel is `position: fixed; inset: 0`. */
+    position: relative;
+    z-index: 60;
   }
 
   .docs-nav-drawer-body {
