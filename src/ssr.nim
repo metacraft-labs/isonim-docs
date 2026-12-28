@@ -61,16 +61,24 @@ const notFoundProbePath* = "/\x00not-found"
   ## that matches any path (a parameter route) has no not-found page, and
   ## rendering this path then gives that route's page instead.
 
-proc htmlOpenTag(htmlLang, basePath: string): string =
+proc pageHasAppScript(cfg: DocsConfig): bool =
+  ## The drawer script is the configured app bundle, and only when the
+  ## script policy still emits it.
+  cfg.scriptPolicy != spNone and cfg.appScriptHref.len > 0
+
+proc htmlOpenTag(htmlLang, basePath: string; appScript = false): string =
   ## The document `<html>` open tag, carrying `lang="xx"` when i18n resolved a
   ## locale and, under a base path, the normalized base
   ## path in `base_path.basePathAttr`, which the static client reads to give
   ## the URLs it produces the same base path. A page with neither is the bare
-  ## `<html>`, byte-for-byte unchanged.
+  ## `<html>`, byte-for-byte unchanged. `docs-app-script` is set only when the
+  ## page will load the app bundle, so the narrow-screen drawer CSS can hide
+  ## the nav only when a script can open it again.
   result = "<html"
   if htmlLang.len > 0: result.add " lang=\"" & htmlLang & "\""
   let base = normalizeBasePath(basePath)
   if base.len > 0: result.add " " & basePathAttr & "=\"" & escapeAttr(base) & "\""
+  if appScript: result.add " class=\"docs-app-script\""
   result.add ">"
 
 const viewportMetaTag = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />"
@@ -78,11 +86,99 @@ const viewportMetaTag = "<meta name=\"viewport\" content=\"width=device-width, i
   ## device width, so the narrow-screen rules (including the menu button)
   ## apply. No `maximum-scale` and no `user-scalable=no`: the reader can zoom.
 
+proc asciiLowerChar(c: char): char =
+  if c in {'A'..'Z'}: char(ord(c) + (ord('a') - ord('A'))) else: c
+
+proc startsWithIgnoreCase(s: string; at: int; lit: string): bool =
+  if at < 0 or at + lit.len > s.len: return false
+  for i, c in lit:
+    if asciiLowerChar(s[at + i]) != asciiLowerChar(c): return false
+  true
+
+proc skipHtmlWs(s: string; i: var int) =
+  while i < s.len and s[i] in {' ', '\t', '\n', '\r', '\f'}: inc i
+
+proc readHtmlName(s: string; i: var int): string =
+  while i < s.len and s[i] notin {' ', '\t', '\n', '\r', '\f', '=', '>', '/'}:
+    result.add asciiLowerChar(s[i])
+    inc i
+
+proc readHtmlAttrValue(s: string; i: var int): string =
+  skipHtmlWs(s, i)
+  if i >= s.len: return
+  if s[i] in {'"', '\''}:
+    let quote = s[i]
+    inc i
+    while i < s.len and s[i] != quote:
+      result.add s[i]
+      inc i
+    if i < s.len: inc i
+  else:
+    while i < s.len and s[i] notin {' ', '\t', '\n', '\r', '\f', '>'}:
+      result.add s[i]
+      inc i
+
+proc metaTagIsViewport(tag: string): bool =
+  ## True when `tag` is a `<meta>` element whose `name` attribute is
+  ## `viewport`, allowing spaces around `=` and either quote style.
+  var i = 0
+  if i < tag.len and tag[i] == '<': inc i
+  discard readHtmlName(tag, i)
+  while i < tag.len and tag[i] != '>':
+    skipHtmlWs(tag, i)
+    if i >= tag.len or tag[i] == '>' or tag[i] == '/': break
+    let attr = readHtmlName(tag, i)
+    skipHtmlWs(tag, i)
+    var value = ""
+    if i < tag.len and tag[i] == '=':
+      inc i
+      value = readHtmlAttrValue(tag, i)
+    if attr == "name":
+      var lowered = ""
+      for c in value: lowered.add asciiLowerChar(c)
+      return lowered == "viewport"
+  false
+
+proc headInnerHtml(html: string): string =
+  ## The markup inside `<head>…</head>`. Empty when the document has no head.
+  var headAt = -1
+  var i = 0
+  while i < html.len:
+    if html[i] == '<' and startsWithIgnoreCase(html, i + 1, "head") and
+        (i + 5 >= html.len or html[i + 5] in {' ', '\t', '\n', '\r', '\f', '>'}):
+      headAt = i
+      break
+    inc i
+  if headAt < 0: return
+  let tagEnd = html.find('>', headAt)
+  if tagEnd < 0: return
+  var closeAt = -1
+  i = tagEnd + 1
+  while i < html.len:
+    if html[i] == '<' and startsWithIgnoreCase(html, i + 1, "/head"):
+      closeAt = i
+      break
+    inc i
+  if closeAt < 0: return html[tagEnd + 1 .. ^1]
+  html[tagEnd + 1 ..< closeAt]
+
 proc htmlHasViewportMeta(html: string): bool =
-  html.contains("name=\"viewport\"") or html.contains("name='viewport'")
+  ## Looks at real `<meta>` elements in the document head only.
+  let head = headInnerHtml(html)
+  var i = 0
+  while i < head.len:
+    if head[i] == '<' and startsWithIgnoreCase(head, i + 1, "meta") and
+        (i + 5 >= head.len or head[i + 5] in {' ', '\t', '\n', '\r', '\f', '>', '/'}):
+      let tagEnd = head.find('>', i)
+      if tagEnd < 0: return false
+      if metaTagIsViewport(head[i .. tagEnd]): return true
+      i = tagEnd + 1
+    else:
+      inc i
+  false
 
 proc ensureViewportMeta*(html: string): string =
-  ## Inserts the framework viewport tag after the charset meta when the page
+  ## Inserts the framework viewport tag after the charset meta when the head
   ## has none. A site that already wrote its own viewport tag is left with
   ## that one tag.
   if htmlHasViewportMeta(html): return html
@@ -187,7 +283,7 @@ proc renderPath(path: string; contentDir: string; manifest: RouteManifest;
   # --- i18n derived chrome/head (M10 deliverable 3) ---
   let curLocale = localeInfo(locales, lres.localeId)
   let htmlLang = if localeOn: localeHtmlLang(curLocale) else: ""
-  let htmlOpen = htmlOpenTag(htmlLang, cfg.basePath)
+  let htmlOpen = htmlOpenTag(htmlLang, cfg.basePath, pageHasAppScript(cfg))
   # The language switcher is built over the LOCALE-stripped page path
   # (`lres.basePath`, still version-prefixed if any) so switching locale keeps
   # the reader on the same page/version. Its caption is translated via the

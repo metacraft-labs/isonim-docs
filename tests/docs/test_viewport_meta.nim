@@ -183,6 +183,6 @@ Alpha body.
       check headEnd > 0
       let head = page.html[0 ..< headEnd]
       check head.count("<meta") >= 2
-      check head.count("viewport") == 1
+      check head.count("name = \"viewport\"") == 1
       check not page.html.contains("maximum-scale")
       check not page.html.contains("user-scalable=no")

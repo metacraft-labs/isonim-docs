@@ -18,7 +18,7 @@
 when not defined(js):
   {.error: "docs_client.nim requires the JS backend: nim js".}
 
-import std/[strutils, tables]
+import std/tables
 import isonim/web/dom_api
 import isonim/web/web_renderer
 import ./core/base_path
@@ -29,6 +29,8 @@ import ./components/navigation_view
 import ./components/search_view
 import ./components/theme_toggle
 import ./client_base_path
+import ./nav_drawer_client
+export wireNavDrawer
 
 export WebRenderer
 
@@ -41,7 +43,6 @@ proc focusElement(e: Element) {.importcpp:
   "(function(el){if(el && el.focus) el.focus();})(#)".}
 proc getInputValue(e: Element): cstring {.importcpp: "(#.value || '')".}
 proc eventKey(e: Event): cstring {.importcpp: "(#.key || '')".}
-proc eventShiftKey(e: Event): bool {.importcpp: "(!!#.shiftKey)".}
 proc eventMetaOrCtrl(e: Event): bool {.importcpp:
   "(function(ev){return !!(ev && (ev.metaKey || ev.ctrlKey));})(#)".}
 proc eventPreventDefault(e: Event) {.importcpp:
@@ -50,9 +51,6 @@ proc navigateTo(path: cstring) {.importcpp:
   "(typeof window !== 'undefined' && window.location && (window.location.href = #))".}
 proc documentElement(d: Document): Element {.importcpp: "#.documentElement".}
 proc documentBody*(d: Document): Element {.importcpp: "#.body".}
-proc documentActiveElement(): Element {.importcpp:
-  "((typeof document !== 'undefined' && document.activeElement) ? document.activeElement : null)".}
-proc sameNode(a, b: Node): bool {.importcpp: "(# === #)".}
 proc localStorageGetItem(key: cstring): cstring {.importcpp:
   "(function(){try{var v=localStorage.getItem(#);return (v===null||v===undefined)?'':v;}catch(e){return '';}})()".}
 proc localStorageSetItem(key, value: cstring) {.importcpp:
@@ -191,81 +189,8 @@ proc wireSidebarCollapse*[R](r: R; root: Node) =
     wireSidebarSectionToggle(r, toggle)
 
 # --- 4. <768px mobile hamburger navigation drawer -------------------------
-
-proc isFocusableTag(el: Element): bool =
-  let tag = ($el.tagName).toLowerAscii
-  tag == "a" or tag == "button"
-
-proc findFocusableElements(root: Node): seq[Element] =
-  if root.isNodeNil: return
-  if root.nodeType == 1:
-    let el = Element(root)
-    if isFocusableTag(el): result.add el
-  for child in root.childNodes:
-    result.add findFocusableElements(child)
-
-proc findAnchors(root: Node): seq[Element] =
-  if root.isNodeNil: return
-  if root.nodeType == 1:
-    let el = Element(root)
-    if ($el.tagName).toLowerAscii == "a": result.add el
-  for child in root.childNodes:
-    result.add findAnchors(child)
-
-proc wireNavDrawer*[R](r: R; root: Node) =
-  let toggles = findAllElementsByClass(root, cstring(navDrawerToggleClass))
-  let bodies = findAllElementsByClass(root, cstring(navDrawerBodyClass))
-  if toggles.len == 0 or bodies.len == 0: return
-  let toggleEl = toggles[0]
-  let bodyEl = bodies[0]
-
-  proc isOpen(): bool =
-    ($attrOrEmpty(bodyEl, "data-open")) == "true"
-
-  proc trapFocusables(): seq[Element] =
-    ## The menu button stays above the open panel, so it is part of the
-    ## tab cycle while the drawer is open.
-    result.add toggleEl
-    result.add findFocusableElements(Node(bodyEl))
-
-  proc setOpen(open: bool) =
-    setAttribute(bodyEl, "data-open", cstring(if open: "true" else: "false"))
-    setAttribute(toggleEl, "aria-expanded", cstring(if open: "true" else: "false"))
-    if open:
-      let focusables = findFocusableElements(Node(bodyEl))
-      if focusables.len > 0: focusElement(focusables[0])
-    else:
-      focusElement(toggleEl)
-
-  proc onToggleClick(ev: Event) = setOpen(not isOpen())
-  proc onDrawerKeydown(ev: Event) =
-    case $eventKey(ev)
-    of "Escape": setOpen(false)
-    of "Tab":
-      let focusables = trapFocusables()
-      if focusables.len == 0: return
-      let first = focusables[0]
-      let last = focusables[^1]
-      let active = documentActiveElement()
-      if not elemIsNil(active):
-        if eventShiftKey(ev) and sameNode(Node(active), Node(first)):
-          eventPreventDefault(ev)
-          focusElement(last)
-        elif (not eventShiftKey(ev)) and sameNode(Node(active), Node(last)):
-          eventPreventDefault(ev)
-          focusElement(first)
-    else: discard
-
-  proc onDrawerLinkClick(ev: Event) =
-    ## A link inside the open menu, including a same-page hash link, closes
-    ## the drawer so the destination is visible.
-    if isOpen(): setOpen(false)
-
-  r.addEventListener(toggleEl, "click", onToggleClick)
-  r.addEventListener(toggleEl, "keydown", onDrawerKeydown)
-  r.addEventListener(bodyEl, "keydown", onDrawerKeydown)
-  for a in findAnchors(Node(bodyEl)):
-    r.addEventListener(a, "click", onDrawerLinkClick)
+# `wireNavDrawer` lives in `nav_drawer_client` so the static client and the
+# SPA mount share one Tab trap.
 
 # --- 5. Theme toggle (#docs-theme-toggle) ----------------------------------
 
