@@ -485,6 +485,14 @@ proc findFocusableElements(root: Node): seq[Element] =
   for child in root.childNodes:
     result.add findFocusableElements(child)
 
+proc findDrawerAnchors(root: Node): seq[Element] =
+  if root.isNodeNil: return
+  if root.nodeType == 1:
+    let el = Element(root)
+    if ($el.tagName).toLowerAscii == "a": result.add el
+  for child in root.childNodes:
+    result.add findDrawerAnchors(child)
+
 proc wireNavDrawer[R](r: R; frame: Node) =
   ## Wires `navigation_view.renderNavDrawerToggle`'s hamburger `<button>`
   ## to open/close `renderNavigation`'s `navDrawerBodyClass` panel (a
@@ -493,15 +501,17 @@ proc wireNavDrawer[R](r: R; frame: Node) =
   ## width, same as every other piece of chrome this module wires; it's
   ## simply visually inert above the breakpoint, see `assets/style.css`).
   ## Opening moves focus to the panel's first focusable element and traps
-  ## Tab/Shift+Tab between its first and last focusable elements (WAI-ARIA
-  ## APG dialog focus-trap pattern) via a single `keydown` listener on the
-  ## panel itself -- real Tab presses bubble up to it from whichever
-  ## descendant is actually focused, and this repo's own browser-mount
-  ## test shim (see `test_nav_drawer_browser_mount.nim`) can dispatch
-  ## synthetic ones directly on the panel the same way (per the
+  ## Tab/Shift+Tab between the menu button and the panel's focusable
+  ## elements (WAI-ARIA APG dialog focus-trap pattern). The button stays
+  ## above the open panel, so it is part of that cycle and a tap on it
+  ## closes the drawer. Keydown is wired on both the button and the panel
+  ## -- real Tab presses fire on the focused element, and this repo's own
+  ## browser-mount test shim (see `test_nav_drawer_browser_mount.nim`) can
+  ## dispatch synthetic ones directly on the panel the same way (per the
   ## direct-listener idiom `wireSoftNavLink`/`wireTabs` already use --
   ## document-level delegation never fires in that shim). Escape closes
-  ## and returns focus to the toggle button.
+  ## and returns focus to the toggle button. A click on a link inside the
+  ## panel, including a same-page hash link, also closes it.
   let toggles = findAllElementsByClass(frame, cstring(navDrawerToggleClass))
   let bodies = findAllElementsByClass(frame, cstring(navDrawerBodyClass))
   if toggles.len == 0 or bodies.len == 0: return
@@ -510,6 +520,10 @@ proc wireNavDrawer[R](r: R; frame: Node) =
 
   proc isOpen(): bool =
     ($attrOrEmpty(bodyEl, "data-open")) == "true"
+
+  proc trapFocusables(): seq[Element] =
+    result.add toggleEl
+    result.add findFocusableElements(Node(bodyEl))
 
   proc setOpen(open: bool) =
     setAttribute(bodyEl, "data-open", cstring(if open: "true" else: "false"))
@@ -523,12 +537,12 @@ proc wireNavDrawer[R](r: R; frame: Node) =
   proc onToggleClick(ev: Event) =
     setOpen(not isOpen())
 
-  proc onBodyKeydown(ev: Event) =
+  proc onDrawerKeydown(ev: Event) =
     case $eventKey(ev)
     of "Escape":
       setOpen(false)
     of "Tab":
-      let focusables = findFocusableElements(Node(bodyEl))
+      let focusables = trapFocusables()
       if focusables.len == 0: return
       let first = focusables[0]
       let last = focusables[^1]
@@ -543,8 +557,14 @@ proc wireNavDrawer[R](r: R; frame: Node) =
           focusElement(first)
     else: discard
 
+  proc onDrawerLinkClick(ev: Event) =
+    if isOpen(): setOpen(false)
+
   r.addEventListener(toggleEl, "click", onToggleClick)
-  r.addEventListener(bodyEl, "keydown", onBodyKeydown)
+  r.addEventListener(toggleEl, "keydown", onDrawerKeydown)
+  r.addEventListener(bodyEl, "keydown", onDrawerKeydown)
+  for a in findDrawerAnchors(Node(bodyEl)):
+    r.addEventListener(a, "click", onDrawerLinkClick)
 
 proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex;
                                 sectionLabels: Table[string, string];

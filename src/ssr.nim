@@ -73,6 +73,31 @@ proc htmlOpenTag(htmlLang, basePath: string): string =
   if base.len > 0: result.add " " & basePathAttr & "=\"" & escapeAttr(base) & "\""
   result.add ">"
 
+const viewportMetaTag = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />"
+  ## Phone layout viewport. `width=device-width` makes the CSS viewport the
+  ## device width, so the narrow-screen rules (including the menu button)
+  ## apply. No `maximum-scale` and no `user-scalable=no`: the reader can zoom.
+
+proc htmlHasViewportMeta(html: string): bool =
+  html.contains("name=\"viewport\"") or html.contains("name='viewport'")
+
+proc ensureViewportMeta*(html: string): string =
+  ## Inserts the framework viewport tag after the charset meta when the page
+  ## has none. A site that already wrote its own viewport tag is left with
+  ## that one tag.
+  if htmlHasViewportMeta(html): return html
+  const charset = "<meta charset=\"utf-8\" />"
+  let at = html.find(charset)
+  if at >= 0:
+    let insertAt = at + charset.len
+    return html[0 ..< insertAt] & viewportMetaTag & html[insertAt .. ^1]
+  const headOpen = "<head>"
+  let headAt = html.find(headOpen)
+  if headAt >= 0:
+    let insertAt = headAt + headOpen.len
+    return html[0 ..< insertAt] & viewportMetaTag & html[insertAt .. ^1]
+  viewportMetaTag & html
+
 proc renderPath(path: string; contentDir: string; manifest: RouteManifest;
                 cfg: DocsConfig; versions: VersionCatalog; locales: LocaleCatalog;
                 translations: TranslationTable; host: PluginHost;
@@ -205,9 +230,6 @@ proc renderPath(path: string; contentDir: string; manifest: RouteManifest;
   ## framework default the theme bootstrap is the head's `headTop` (inside
   ## `<head>`, after the charset meta) -- never emitted before `<head>`.
   var headRegion = renderSecureDocumentHeadHtml(head, cfg)
-  if entry.layout == lkReference or entry.pageKind in {pkCliReference, pkRpcReference}:
-    headRegion = headRegion.replace("<meta charset=\"utf-8\" />",
-      "<meta charset=\"utf-8\" /><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />")
   if cfg.emitLlmsTxt and entry.status == rsOk and entry.meta.contentPath.len > 0:
     let mdHref = "/" & markdownRelPath(entry.canonicalPath)
     let altLinks =
@@ -418,7 +440,7 @@ proc renderPath(path: string; contentDir: string; manifest: RouteManifest;
     let withScripts =
       if cfg.scriptPolicy == spNone: rendered
       else: withImageViewerScript(rendered)
-    let html = host.applyOnRender(withScripts)
+    let html = ensureViewportMeta(host.applyOnRender(withScripts))
     info "docs_route_rendered", path = path, status = status
     result = (status, html)
   except CatchableError as e:
@@ -429,7 +451,7 @@ proc renderPath(path: string; contentDir: string; manifest: RouteManifest;
     ## fallback page (with chrome) instead of re-raising.
     error "docs_render_error", path = path, contentPath = entry.meta.contentPath,
       error = e.msg
-    result = (500, renderToString(fallbackHtml))
+    result = (500, ensureViewportMeta(renderToString(fallbackHtml)))
 
 proc renderRoute*(path: string; contentDir: string = "tests/fixtures/mini-site";
                    manifest: RouteManifest = buildManifestFromContent(contentDir);
