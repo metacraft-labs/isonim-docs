@@ -205,6 +205,9 @@ a:hover {
     color: var(--docs-fg);
     font: inherit;
     cursor: pointer;
+    
+    position: relative;
+    z-index: 60;
   }
 .docs-nav-drawer-body {
     display: block;
