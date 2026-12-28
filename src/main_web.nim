@@ -69,6 +69,7 @@ import ./components/api_reference_page
 import ./components/symbol_reference
 import ./components/symbol_reference_page
 import ./client_base_path
+import ./nav_drawer_client
 
 const embeddedContent = embedContentDir(currentSourcePath().parentDir() / "../tests/fixtures/mini-site")
 const embeddedApiSpecs = embedContentDir(currentSourcePath().parentDir() / "../tests/fixtures/mini-site", ".yaml")
@@ -456,95 +457,8 @@ proc wireSidebarCollapse[R](r: R; frame: Node) =
     wireSidebarSectionToggle(r, toggle)
 
 ## --- M5 corrective deliverable 1: real, live <768px hamburger drawer ----
-##
-## `dom_api` has no `document.activeElement` binding (nothing before this
-## needed to read live focus) -- this module's own `importcpp` glue, same
-## defensive `typeof`-guarded idiom as `localStorageGetItem`/
-## `prefersDarkColorScheme` above. `sameNode` compares two `Node`s by real
-## DOM identity (`===`) rather than Nim's own `==`, since `Node`/`Element`
-## are opaque `{.importc.}` refs the JS backend doesn't give a meaningful
-## structural `==` for.
-proc documentActiveElement(): Element {.importcpp:
-  "((typeof document !== 'undefined' && document.activeElement) ? document.activeElement : null)".}
-proc sameNode(a, b: Node): bool {.importcpp: "(# === #)".}
-
-proc isFocusableTag(el: Element): bool =
-  let tag = ($el.tagName).toLowerAscii
-  tag == "a" or tag == "button"
-
-proc findFocusableElements(root: Node): seq[Element] =
-  ## Depth-first, DOM-order collection of every focusable descendant
-  ## (`<a>`/`<button>`, the only two kinds of focusable element this
-  ## framework's own chrome ever renders inside the drawer body: nav
-  ## links, section-collapse toggles, breadcrumb/TOC/pagination links) --
-  ## the Tab sequence `wireNavDrawer`'s focus trap wraps between.
-  if root.isNodeNil: return
-  if root.nodeType == 1:
-    let el = Element(root)
-    if isFocusableTag(el): result.add el
-  for child in root.childNodes:
-    result.add findFocusableElements(child)
-
-proc wireNavDrawer[R](r: R; frame: Node) =
-  ## Wires `navigation_view.renderNavDrawerToggle`'s hamburger `<button>`
-  ## to open/close `renderNavigation`'s `navDrawerBodyClass` panel (a
-  ## real off-canvas drawer only below the 768px CSS breakpoint --
-  ## `[data-open]` is toggled unconditionally here regardless of viewport
-  ## width, same as every other piece of chrome this module wires; it's
-  ## simply visually inert above the breakpoint, see `assets/style.css`).
-  ## Opening moves focus to the panel's first focusable element and traps
-  ## Tab/Shift+Tab between its first and last focusable elements (WAI-ARIA
-  ## APG dialog focus-trap pattern) via a single `keydown` listener on the
-  ## panel itself -- real Tab presses bubble up to it from whichever
-  ## descendant is actually focused, and this repo's own browser-mount
-  ## test shim (see `test_nav_drawer_browser_mount.nim`) can dispatch
-  ## synthetic ones directly on the panel the same way (per the
-  ## direct-listener idiom `wireSoftNavLink`/`wireTabs` already use --
-  ## document-level delegation never fires in that shim). Escape closes
-  ## and returns focus to the toggle button.
-  let toggles = findAllElementsByClass(frame, cstring(navDrawerToggleClass))
-  let bodies = findAllElementsByClass(frame, cstring(navDrawerBodyClass))
-  if toggles.len == 0 or bodies.len == 0: return
-  let toggleEl = toggles[0]
-  let bodyEl = bodies[0]
-
-  proc isOpen(): bool =
-    ($attrOrEmpty(bodyEl, "data-open")) == "true"
-
-  proc setOpen(open: bool) =
-    setAttribute(bodyEl, "data-open", cstring(if open: "true" else: "false"))
-    setAttribute(toggleEl, "aria-expanded", cstring(if open: "true" else: "false"))
-    if open:
-      let focusables = findFocusableElements(Node(bodyEl))
-      if focusables.len > 0: focusElement(focusables[0])
-    else:
-      focusElement(toggleEl)
-
-  proc onToggleClick(ev: Event) =
-    setOpen(not isOpen())
-
-  proc onBodyKeydown(ev: Event) =
-    case $eventKey(ev)
-    of "Escape":
-      setOpen(false)
-    of "Tab":
-      let focusables = findFocusableElements(Node(bodyEl))
-      if focusables.len == 0: return
-      let first = focusables[0]
-      let last = focusables[^1]
-      let active = documentActiveElement()
-      if eventShiftKey(ev):
-        if sameNode(Node(active), Node(first)):
-          eventPreventDefault(ev)
-          focusElement(last)
-      else:
-        if sameNode(Node(active), Node(last)):
-          eventPreventDefault(ev)
-          focusElement(first)
-    else: discard
-
-  r.addEventListener(toggleEl, "click", onToggleClick)
-  r.addEventListener(bodyEl, "keydown", onBodyKeydown)
+## `wireNavDrawer` is `nav_drawer_client.wireNavDrawer`, shared with the
+## static client so both mounts use one Tab trap.
 
 proc wireSearchInteractivity[R](r: R; frame: Node; index: SearchIndex;
                                 sectionLabels: Table[string, string];

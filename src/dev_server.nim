@@ -266,7 +266,7 @@ proc renderErrorOverlay*(routePath, message: string; wsPath = defaultLiveReloadP
   ## can contain `<`/`&`.
   let safe = message.multiReplace(("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"))
   let safeRoute = routePath.multiReplace(("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"))
-  """<!DOCTYPE html><html><head><meta charset="utf-8">""" &
+  """<!DOCTYPE html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />""" &
   """<title>Build error — """ & safeRoute & """</title></head>""" &
   """<body style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#1b1b1f;color:#e6e6e6">""" &
   """<div style="padding:2rem;max-width:60rem;margin:0 auto">""" &

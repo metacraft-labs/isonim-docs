@@ -284,7 +284,10 @@ a:hover {
 }
 
 @media (max-width: 768px) {
-  .docs-nav-drawer-toggle {
+  /* The overlay drawer needs the app script to open. A page with no client
+   * script keeps the navigation in the normal flow, so the links stay
+   * reachable. Wide screens never enter this query. */
+  html.docs-app-script .docs-nav-drawer-toggle {
     display: inline-flex;
     align-items: center;
     gap: var(--docs-space-2);
@@ -297,9 +300,13 @@ a:hover {
     color: var(--docs-fg);
     font: inherit;
     cursor: pointer;
+    /* Stay above the open drawer (`z-index: 50`) so a tap on this button
+     * can close the menu. The open panel is `position: fixed; inset: 0`. */
+    position: relative;
+    z-index: 60;
   }
 
-  .docs-nav-drawer-body {
+  html.docs-app-script .docs-nav-drawer-body {
     display: block;
     grid-column: 1 / -1;
     position: fixed;
@@ -312,7 +319,7 @@ a:hover {
     transition: transform 0.2s ease;
   }
 
-  .docs-nav-drawer-body[data-open="true"] {
+  html.docs-app-script .docs-nav-drawer-body[data-open="true"] {
     transform: translateX(0);
   }
 }
