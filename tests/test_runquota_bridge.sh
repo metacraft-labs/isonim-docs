@@ -140,7 +140,7 @@ cat >"${stubs}/nim" <<'STUB'
 # No fork, so exactly one process per invocation is visible to the sampler.
 case "${1:-}" in --version) echo "stub"; exit 0 ;; esac
 printf 'start %s %s %s width=%s argv=%s\n' "${EPOCHREALTIME}" "${IDRQ_SESSION:-}" \
-	"${BASH_SOURCE[0]##*/}" "${RUNQUOTA_RUN_WIDTH:--}" "$*" >>"${IDRQ_LOG}"
+  "${BASH_SOURCE[0]##*/}" "${RUNQUOTA_RUN_WIDTH:--}" "$*" >>"${IDRQ_LOG}"
 read -r -t "${IDRQ_STUB_SECONDS}" -u 9 9<>"${IDRQ_HOLD}"
 printf 'end %s %s\n' "${EPOCHREALTIME}" "${IDRQ_SESSION:-}" >>"${IDRQ_LOG}"
 exit 0

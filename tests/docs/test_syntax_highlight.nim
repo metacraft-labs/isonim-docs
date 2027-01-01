@@ -14,6 +14,33 @@ import ../../src/core/syntax_highlight
 import ../../src/components/markdown_view
 import ./helpers/mock_tree
 
+suite "shared fence metadata integration":
+  test "docs keeps copy-button adjacency and renders escaped title and decorated lines":
+    let blocks = parseMarkdownBlocks("```rust {1} diff title=\"A < B & C\"\n+let x = 1;\n-old\n```")
+    let r = MockRenderer()
+    let root = renderMarkdownBody[MockRenderer, MockNode](r, blocks)
+    let code = findByTag(root, "code")
+    require code != nil
+    check textContent(code) == "+let x = 1;\n-old"
+    let button = findByTag(root, "button")
+    require button != nil
+    check button.parent.children[0] == button
+    check button.parent.children[1].tag == "pre"
+    check getAttribute(r, code.children[0], "class") == "code-line code-line-highlight code-line-added"
+    check getAttribute(r, code.children[2], "class") == "code-line code-line-removed"
+    check textContent(button.parent.children[2]) == "A < B & C"
+    check renderCodeFenceHtml(blocks[0]) == "<div class=\"docs-md-code-block\"><button type=\"button\" class=\"docs-md-code-copy\" aria-label=\"Copy code\" data-copied=\"false\">Copy code</button><pre class=\"docs-md-code-fence\"><code class=\"language-rust\"><span class=\"code-line code-line-highlight code-line-added\">+<span class=\"tok-keyword\">let</span> x = <span class=\"tok-number\">1</span>;</span>\n<span class=\"code-line code-line-removed\">-old</span></code></pre><div class=\"code-title\">A &lt; B &amp; C</div></div>"
+
+  test "Diff metadata and changes receive distinct shared classes in both renderers":
+    let blocks = parseMarkdownBlocks("```patch\n--- a/file\n+++ b/file\n-old\n+new\n```")
+    let r = MockRenderer()
+    let root = renderMarkdownBody[MockRenderer, MockNode](r, blocks)
+    let spans = findAllByTag(findByTag(root, "code"), "span")
+    require spans.len == 4
+    for n, cls in ["tok-meta", "tok-meta", "tok-removed", "tok-added"]:
+      check getAttribute(r, spans[n], "class") == cls
+    check highlightedCodeHtml("diff", "@@ -1 +1 @@\n-old\n+new") == "<span class=\"tok-meta\">@@ -1 +1 @@</span>\n<span class=\"tok-removed\">-old</span>\n<span class=\"tok-added\">+new</span>"
+
 suite "code-fence highlighting -- MockRenderer (Tier 2, dual-target)":
   test "renderMarkdownBody: a nim code fence's keyword and string tokens render as classified <span> children":
     let blocks = parseMarkdownBlocks("```nim\nlet x = \"hi\"\n```")

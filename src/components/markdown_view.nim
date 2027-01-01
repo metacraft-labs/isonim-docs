@@ -17,7 +17,6 @@
 import std/strutils
 import isonim/ssr/escape
 import isonim/content/markdown
-import isonim/content/highlight
 import isonim/content/prose
 import ../core/routes
 import ./component_registry
@@ -140,19 +139,6 @@ proc pageHasHero*(blocks: seq[Block]): bool =
   for b in blocks:
     if b.kind == bkHero: return true
   false
-
-proc tokenClass(kind: TokenKind): string =
-  ## Theme-aware token span classes: `assets/style.css` maps each of
-  ## these onto a `--docs-tok-*` CSS variable (light + dark), the same
-  ## variable-driven theming M2's toggle already backs -- never inline
-  ## colors here. `tkPlain` never reaches this proc (callers skip the
-  ## `<span>` wrapper entirely for plain runs).
-  case kind
-  of tkPlain: ""
-  of tkKeyword: "tok-keyword"
-  of tkString: "tok-string"
-  of tkComment: "tok-comment"
-  of tkNumber: "tok-number"
 
 proc admonitionLabel*(kind: AdmonitionKind): string =
   case kind
@@ -462,20 +448,8 @@ proc renderList*[R, E](r: R; blk: Block): E =
   el
 
 proc appendHighlightedCode*[R, E](r: R; parent: E; lang, code: string) =
-  ## Shared by `renderCodeFence` and any future consumer that needs
-  ## highlighted spans inside an already-open element: appends each
-  ## token from `syntax_highlight.tokenize` onto `parent`, wrapping only
-  ## the classified kinds (keyword/string/comment/number) in a
-  ## `<span class="tok-*">` -- plain runs are bare text nodes, same as
-  ## an unrecognized `lang`'s single plain token.
-  for tok in tokenize(lang, code):
-    if tok.kind == tkPlain:
-      r.appendChild(parent, r.createTextNode(tok.text))
-    else:
-      let span = r.createElement("span")
-      r.setAttribute(span, "class", tokenClass(tok.kind))
-      r.appendChild(span, r.createTextNode(tok.text))
-      r.appendChild(parent, span)
+  ## Compatibility entry point for the shared token renderer.
+  appendCodeContent[R, E](r, parent, lang, code)
 
 proc renderCodeFence*[R, E](r: R; blk: Block): E =
   ## M3 deliverable 3: every code block is wrapped in a `codeBlockClass`
@@ -505,9 +479,14 @@ proc renderCodeFence*[R, E](r: R; blk: Block): E =
   let codeEl = r.createElement("code")
   if blk.lang.len > 0:
     r.setAttribute(codeEl, "class", "language-" & blk.lang)
-  appendHighlightedCode[R, E](r, codeEl, blk.lang, blk.code)
+  appendCodeContent[R, E](r, codeEl, blk.lang, blk.code, blk.fenceAttrs)
   r.appendChild(el, codeEl)
   r.appendChild(wrapper, el)
+  if blk.fenceAttrs.title.len > 0:
+    let title = r.createElement("div")
+    r.setAttribute(title, "class", "code-title")
+    r.appendChild(title, r.createTextNode(blk.fenceAttrs.title))
+    r.appendChild(wrapper, title)
 
   wrapper
 
@@ -946,16 +925,8 @@ proc renderListHtml*(blk: Block): string =
   result.add "</" & tag & ">"
 
 proc highlightedCodeHtml*(lang, code: string): string =
-  ## SSR-string counterpart to `appendHighlightedCode`: wraps only the
-  ## classified token kinds in `<span class="tok-*">`, HTML-escaping
-  ## every token's text either way (a `tkString`/`tkComment` token can
-  ## itself contain `<`/`&`, e.g. `"<x>"` or `# a & b`).
-  for tok in tokenize(lang, code):
-    if tok.kind == tkPlain:
-      result.add escapeHtml(tok.text)
-    else:
-      result.add "<span class=\"" & tokenClass(tok.kind) & "\">" &
-        escapeHtml(tok.text) & "</span>"
+  ## Compatibility entry point for the shared token renderer.
+  codeContentHtml(lang, code)
 
 proc renderCodeFenceHtml*(blk: Block): string =
   if not blk.generated.isEmpty:
@@ -968,7 +939,8 @@ proc renderCodeFenceHtml*(blk: Block): string =
       "\" aria-label=\"" & escapeAttr(codeCopyIdleLabel) &
       "\" data-copied=\"false\">" & escapeHtml(codeCopyIdleLabel) & "</button>" &
     "<pre class=\"" & codeFenceClass & "\"><code" & langAttr & ">" &
-    highlightedCodeHtml(blk.lang, blk.code) & "</code></pre></div>"
+    codeContentHtml(blk.lang, blk.code, blk.fenceAttrs) & "</code></pre>" &
+    codeTitleHtml(blk.fenceAttrs.title) & "</div>"
 
 proc renderAdmonitionHtml*(blk: Block): string =
   let cls = admonitionBaseClass & " " & admonitionKindClass(blk.admonitionKind)

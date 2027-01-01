@@ -5,9 +5,9 @@
 ## content root. A target with a file extension names a file, which must
 ## exist in the content directory; a target without one names a page route,
 ## which must be a route of the site. A target that climbs above the content
-## root is resolved the same way and is reported when what remains names
-## nothing. See specs/features/cross-link-resolution-system.org, "Relative
-## Links".
+## root keeps its leading `..` segments and names no page or file inside the
+## content root, so it is always reported as broken. See
+## specs/features/cross-link-resolution-system.org, "Relative Links".
 ##
 ## Every check runs `checkContentGraph` / `validateContentGraph` over real
 ## Markdown and real files in a real temp directory. No mocks.
@@ -45,9 +45,9 @@ suite "link check: relative links that resolve to no page and no file":
       let contentDir = fixtureDir / "content"
       let issues = checkContentGraph(contentDir, buildManifestFromContent(contentDir))
       check issueLines(issues) == @[
-        "guide/intro.md:4: broken reference to \"/LICENSE.txt\" " &
+        "guide/intro.md:4: broken reference to \"/../LICENSE.txt\" " &
           "(no page or file in the content root serves this target)",
-        "guide/intro.md:4: broken reference to \"/examples\" " &
+        "guide/intro.md:4: broken reference to \"/../examples\" " &
           "(no known route serves this target)",
         "index.md:4: broken reference to \"/downloads/missing.zip\" " &
           "(no page or file in the content root serves this target)",
@@ -64,7 +64,7 @@ suite "link check: relative links that resolve to no page and no file":
       writeFixtureFile(fixtureDir, "content" / "downloads" / "sample.zip", "zip bytes")
       validateContentGraph(contentDir, buildManifestFromContent(contentDir))
 
-  test "once the targets exist, the same content passes (control)":
+  test "once the targets exist, in-root links pass while links climbing above the content root still fail (control)":
     withFixtureDir:
       writeFixture(fixtureDir)
       writeFixtureFile(fixtureDir, "content" / "downloads" / "missing.zip", "zip bytes")
@@ -72,4 +72,10 @@ suite "link check: relative links that resolve to no page and no file":
       writeFixtureFile(fixtureDir, "content" / "examples" / "index.md",
         "---\ndescription: Examples.\n---\n# Examples\n\nBody.")
       let contentDir = fixtureDir / "content"
-      check checkContentGraph(contentDir, buildManifestFromContent(contentDir)).len == 0
+      let issues = checkContentGraph(contentDir, buildManifestFromContent(contentDir))
+      check issueLines(issues) == @[
+        "guide/intro.md:4: broken reference to \"/../LICENSE.txt\" " &
+          "(no page or file in the content root serves this target)",
+        "guide/intro.md:4: broken reference to \"/../examples\" " &
+          "(no known route serves this target)",
+      ]

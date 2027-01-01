@@ -227,13 +227,13 @@ Both =renderCliReference*[R, E](r: R; vm: CliReferenceVM): E= (MockRenderer / br
 
 1. *Left Column (=.docs-cli-nav=)*: sticky collapsible command tree with program version chip, primary/secondary tier toggle, and anchor links (=href="#cmd-..."= so every command is directly reachable with zero JS).
 2. *Center Column (=.docs-cli-content=)*: sequential =<section id="cmd-...">=-wrapped command blocks, each containing:
-   - Command header: full command path in monospace, alias chips, stability badge, summary + Markdown long help prose (sanitized via =linkHref= scheme allowlist).
-   - *Live Interactive Synopsis Bar (=.docs-cli-synopsis=)*: monospace command line with live-updated tokens, =sh= / =pwsh= segmented switcher, reset-builder button, copy button, inline =alsoSets= / =implies= effect chips, and conflict alert banner when mutually exclusive flags collide.
-   - *Positionals Table*: ordered by =position=, marking =REQUIRED=, =VARIADIC=, =REST=, or =AFTER --= badges.
-   - *Flag Filter Bar & Grouped Options Table*: instant search input (=.docs-ref-search=, =/= shortcut), scope filter pills (=All=, =Required=, =Local=, =Inherited=, =Env-backed=), interactive builder controls (checkbox for switches, select for closed =choices=, text input for open values, stepper for =counted=, respecting =refuseFalse=), plus semantic badges (=REQUIRED=, =OPTIONAL=, =DEPRECATED=, =MUTUALLY EXCLUSIVE=, =INHERITED=, =ENV=, =CONFIG KEY=, =IMPLIES=, =ALSO SETS=).
-   - *Environment Variables Matrix (=.docs-cli-env-table=)*: variable name, linked flag, config key, precedence badge, default.
-   - *Exit Codes Matrix (=.docs-cli-exit-table=)*: tabular-numeral exit code pill (=EXIT 0=, =EXIT 1=, =EXIT 2=), name, meaning, recovery guidance.
-   - *Retired Spellings Notice*: admonition listing retired flags/subcommands with copyable replacement commands.
+  - Command header: full command path in monospace, alias chips, stability badge, summary + Markdown long help prose (sanitized via =linkHref= scheme allowlist).
+  - *Live Interactive Synopsis Bar (=.docs-cli-synopsis=)*: monospace command line with live-updated tokens, =sh= / =pwsh= segmented switcher, reset-builder button, copy button, inline =alsoSets= / =implies= effect chips, and conflict alert banner when mutually exclusive flags collide.
+  - *Positionals Table*: ordered by =position=, marking =REQUIRED=, =VARIADIC=, =REST=, or =AFTER --= badges.
+  - *Flag Filter Bar & Grouped Options Table*: instant search input (=.docs-ref-search=, =/= shortcut), scope filter pills (=All=, =Required=, =Local=, =Inherited=, =Env-backed=), interactive builder controls (checkbox for switches, select for closed =choices=, text input for open values, stepper for =counted=, respecting =refuseFalse=), plus semantic badges (=REQUIRED=, =OPTIONAL=, =DEPRECATED=, =MUTUALLY EXCLUSIVE=, =INHERITED=, =ENV=, =CONFIG KEY=, =IMPLIES=, =ALSO SETS=).
+  - *Environment Variables Matrix (=.docs-cli-env-table=)*: variable name, linked flag, config key, precedence badge, default.
+  - *Exit Codes Matrix (=.docs-cli-exit-table=)*: tabular-numeral exit code pill (=EXIT 0=, =EXIT 1=, =EXIT 2=), name, meaning, recovery guidance.
+  - *Retired Spellings Notice*: admonition listing retired flags/subcommands with copyable replacement commands.
 3. *Right Column (=.docs-cli-examples=)*: sticky rail of real-world recipes for the active/in-view command, synchronized with =selectedShell= (=sh= / =pwsh=), copy button per recipe, and optional =Live Output= / =Dry-Run Output= tab switcher.
 
 ** Accessibility and Keyboard Navigation

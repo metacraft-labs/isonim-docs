@@ -250,10 +250,10 @@ type
 
 1. *Left Column (=.docs-rpc-nav=)*: protocol/version/transport header, quick search input (=.docs-ref-search=, =/= shortcut), kind & direction filter chips, and collapsible capability-namespace tree with compact direction indicators.
 2. *Center Column (=.docs-rpc-content=)*:
-   - Entry header: monospace method/tool name (or URI template for resources), entry kind badge (=MCP TOOL=, =MCP RESOURCE=, =MCP PROMPT=, =METHOD=, =NOTIFICATION=, =EVENT=), direction badge (=CLIENT→SERVER=, =SERVER→CLIENT=), capability prerequisites, and MCP safety/HITL annotation chips (=READ-ONLY=, =DESTRUCTIVE=, =IDEMPOTENT=, =HITL APPROVAL=).
-   - Interactive Parameters / Input Schema Tree (=.docs-schema-tree=): collapsible tree rows with expand/collapse controls (backed by native =<details>= for zero-JS SSR fallback), =oneOf= / =anyOf= variant pill tabs, discriminator callout, inline constraint chips, and recursive =$ref= links.
-   - Return / Output Schema Tree (omitted for fire-and-forget notifications/events, replaced by an explicit "No response (notification)" callout).
-   - Entry-specific & Global Error Code Matrix (=.docs-rpc-error-table=): tabular-numeral codes, names, retryable indicator, and expandable =data= schemas.
+  - Entry header: monospace method/tool name (or URI template for resources), entry kind badge (=MCP TOOL=, =MCP RESOURCE=, =MCP PROMPT=, =METHOD=, =NOTIFICATION=, =EVENT=), direction badge (=CLIENT→SERVER=, =SERVER→CLIENT=), capability prerequisites, and MCP safety/HITL annotation chips (=READ-ONLY=, =DESTRUCTIVE=, =IDEMPOTENT=, =HITL APPROVAL=).
+  - Interactive Parameters / Input Schema Tree (=.docs-schema-tree=): collapsible tree rows with expand/collapse controls (backed by native =<details>= for zero-JS SSR fallback), =oneOf= / =anyOf= variant pill tabs, discriminator callout, inline constraint chips, and recursive =$ref= links.
+  - Return / Output Schema Tree (omitted for fire-and-forget notifications/events, replaced by an explicit "No response (notification)" callout).
+  - Entry-specific & Global Error Code Matrix (=.docs-rpc-error-table=): tabular-numeral codes, names, retryable indicator, and expandable =data= schemas.
 3. *Right Column (=.docs-rpc-examples=)*: sticky example card with transport pill (=stdio= / =Streamable HTTP=), dialect tabs (=Wire JSON-RPC=, =TypeScript=, =Python=, =Nim=, =curl=), Request / Response / Error sub-tabs, syntax-highlighted payload synced to active =oneOf= / =anyOf= selections, and copy button.
 
 ** Accessibility and Keyboard Navigation

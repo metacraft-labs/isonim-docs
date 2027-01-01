@@ -718,6 +718,48 @@ h6.docs-md-heading {
   color: var(--docs-tok-number);
 }
 
+/* Shared code classes, bound to the docs theme's existing light/dark tokens. */
+.tok-added {
+  color: var(--docs-admonition-tip-border);
+}
+
+.tok-removed {
+  color: var(--docs-admonition-danger-border);
+}
+
+.tok-meta {
+  color: var(--docs-tok-comment);
+}
+
+.code-line {
+  display: inline-block;
+  min-width: 100%;
+  min-height: 1lh;
+  vertical-align: top;
+}
+
+.code-line-highlight {
+  background-color: var(--docs-admonition-note-bg);
+}
+
+.code-line-added {
+  background-color: var(--docs-admonition-tip-bg);
+}
+
+.code-line-removed {
+  background-color: var(--docs-admonition-danger-bg);
+}
+
+.code-line-highlight.code-line-added,
+.code-line-highlight.code-line-removed {
+  box-shadow: inset 3px 0 var(--docs-admonition-note-border);
+}
+
+.code-title {
+  color: var(--docs-fg-muted);
+  font-family: var(--docs-font-mono);
+}
+
 /* Admonitions: 4px left border + tinted background. */
 .docs-md-admonition {
   border-left: 4px solid var(--docs-border);
@@ -2034,7 +2076,6 @@ h6.docs-md-heading {
   overflow: hidden;
 }
 
-
 /* ============================================================================
  * Reference Documentation System & Theme Extensions
  *   - Unified onto the canonical Metacraft/CodeTracer `--docs-*` token layer
@@ -2396,7 +2437,9 @@ h6.docs-md-heading {
   }
   :root:not([data-theme="light"]) .docs-badge-patch,
   :root:not([data-theme="light"]) .docs-badge-notification,
-  :root:not([data-theme="light"]) .docs-frame--reference .docs-api-method-patch {
+  :root:not([data-theme="light"])
+    .docs-frame--reference
+    .docs-api-method-patch {
     color: var(--docs-badge-patch-fg, #d2a8ff);
     background: var(--docs-badge-patch-bg, #291e3a);
     border-color: var(--docs-badge-patch-border, #4e3970);
@@ -2404,7 +2447,9 @@ h6.docs-md-heading {
   :root:not([data-theme="light"]) .docs-badge-delete,
   :root:not([data-theme="light"]) .docs-badge-required,
   :root:not([data-theme="light"]) .docs-badge-exit-1,
-  :root:not([data-theme="light"]) .docs-frame--reference .docs-api-method-delete {
+  :root:not([data-theme="light"])
+    .docs-frame--reference
+    .docs-api-method-delete {
     color: var(--docs-badge-delete-fg, #ff7b72);
     background: var(--docs-badge-delete-bg, #351c1d);
     border-color: var(--docs-badge-delete-border, #693134);
@@ -2506,13 +2551,21 @@ div.docs-frame--reference > header .docs-theme-toggle::before {
   line-height: 1;
 }
 
-[data-theme="dark"] div.docs-frame--reference > header .docs-theme-toggle::before,
-div.docs-frame--reference > header .docs-theme-toggle[data-theme="dark"]::before {
+[data-theme="dark"]
+  div.docs-frame--reference
+  > header
+  .docs-theme-toggle::before,
+div.docs-frame--reference
+  > header
+  .docs-theme-toggle[data-theme="dark"]::before {
   content: "\2600";
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) div.docs-frame--reference > header .docs-theme-toggle::before {
+  :root:not([data-theme="light"])
+    div.docs-frame--reference
+    > header
+    .docs-theme-toggle::before {
     content: "\2600";
   }
 }
@@ -2637,7 +2690,8 @@ main.docs-main--reference {
   min-height: calc(100vh - 54px);
   max-height: calc(100vh - 54px);
   overflow-y: auto;
-  padding: var(--docs-space-6) var(--docs-space-2) var(--docs-space-6) var(--docs-space-5);
+  padding: var(--docs-space-6) var(--docs-space-2) var(--docs-space-6)
+    var(--docs-space-5);
   background: var(--docs-bg);
   border-left: 1px solid var(--docs-border);
   min-width: 0;
@@ -2666,7 +2720,9 @@ main.docs-main--reference {
   font-family: var(--docs-font-sans);
   font-size: var(--docs-font-size-sm);
   margin-bottom: var(--docs-space-3);
-  transition: border-color 0.2s, box-shadow 0.2s;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
 }
 
 .docs-ref-search:focus {
@@ -2713,7 +2769,9 @@ main.docs-main--reference {
   padding: 0.24rem 0.62rem;
   border-radius: var(--docs-radius-pill);
   cursor: pointer;
-  transition: background-color 0.15s, border-color 0.15s;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
 }
 
 .docs-ref-pill:hover {
@@ -2774,7 +2832,10 @@ main.docs-main--reference {
   padding: 0.24rem 0.62rem;
   border-radius: var(--docs-radius-sm);
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background-color 0.15s;
 }
 
 .docs-ref-btn-copy:hover,
@@ -3333,7 +3394,9 @@ main.docs-main--reference {
   cursor: pointer;
   display: inline-grid;
   place-content: center;
-  transition: background-color 0.15s, border-color 0.15s;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
 }
 
 .docs-cli-builder-check:checked {

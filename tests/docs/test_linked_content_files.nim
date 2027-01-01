@@ -128,8 +128,8 @@ suite "buildSite writes the content files its pages link to (C-target)":
       check buildSite(outDir = outDir, contentDir = fixtureDir / "content",
                       assetsDir = fixtureDir / "no-assets", cfg = siteConfig()) == 2
       let intro = readFile(outDir / "guide" / "intro" / "index.html")
-      # A climb above the content root stays inside it.
-      require intro.contains("href=\"/outside.txt\"")
+      # A climb above the content root keeps its leading `..` and never matches a content file.
+      require intro.contains("href=\"/../outside.txt\"")
       require intro.contains("href=\"/downloads/outside-link.txt\"")
       check fileExists(outDir / "downloads" / "sample.zip") # control
       check not fileExists(outDir / "outside.txt")
