@@ -29,6 +29,8 @@ proc outlineSpans(spans: seq[InlineSpan]): string =
       (if s.title.len > 0: "|title=" & s.title else: "") & ")"
     of ikImage: result.add "img(" & s.text & "|" & s.href & "|" & $s.isRelative & ")"
     of ikStrike: result.add "strike(" & outlineSpans(s.children) & ")"
+    of ikEm: result.add "em(" & outlineSpans(s.children) & ")"
+    of ikStrong: result.add "strong(" & outlineSpans(s.children) & ")"
     of ikFootnoteRef: result.add "note(" & s.text & ")"
     of ikSymRef: result.add "sym(" & s.text & "|" & s.href & ")"
 
@@ -51,8 +53,14 @@ proc outlineBlock(b: Block; indent: string): string =
     result = indent & "p " & outlineSpans(b.spans) & "\n"
   of bkList:
     result = indent & (if b.listKind == lkOrdered: "ol" else: "ul") & "\n"
-    for item in b.items:
-      result.add indent & "  li " & outlineSpans(item) & "\n"
+    if b.itemBlocks.len > 0:
+      for itemBlks in b.itemBlocks:
+        result.add indent & "  li\n"
+        for child in itemBlks:
+          result.add outlineBlock(child, indent & "    ")
+    else:
+      for item in b.items:
+        result.add indent & "  li " & outlineSpans(item) & "\n"
   of bkCodeFence:
     result = indent & "code[" & b.lang & "] " & b.code.escape & "\n"
   of bkTable:
@@ -89,6 +97,7 @@ proc outlineBlock(b: Block; indent: string): string =
   of bkFigure: result = indent & "figure " & outlineSpans(@[b.figureImage]) & " " & outlineSpans(b.caption) & "\n"
   of bkFootnotes: result = indent & "notes " & $b.footnotes.len & "\n"
   of bkExcerptBreak: result = indent & "excerpt-break\n"
+  of bkThematicBreak: result = indent & "hr\n"
   of bkComponent: result = indent & "refused component <" & b.componentName & ">\n"
 
 proc outline*(src: string): string =

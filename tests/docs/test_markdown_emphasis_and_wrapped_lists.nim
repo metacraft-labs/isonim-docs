@@ -29,19 +29,23 @@ suite "wrapped list item continuations (dual-target)":
     check textContent(items[1]) == "Second item stays separate."
     check findAllByTag(root, "p").len == 0
 
-  test "ordered list merges indented continuation lines while keeping nested lists separate":
+  test "ordered list merges indented continuation lines and nests sub-lists inside their item":
     let md =
       "1. Install the binary from\n" &
       "   the official repository.\n" &
-      "   - Sub-bullet stays its own list\n" &
+      "   - Sub-bullet nests under item one\n" &
       "2. Run the check."
     let blocks = parseMarkdownBlocks(md)
-    check blocks.len == 3
+    check blocks.len == 1
     check blocks[0].kind == bkList
     check blocks[0].listKind == lkOrdered
+    check blocks[0].items.len == 2
     check spansText(blocks[0].items[0]) == "Install the binary from the official repository."
-    check blocks[1].kind == bkList
-    check blocks[1].listKind == lkUnordered
+    check blocks[0].itemBlocks.len == 2
+    check blocks[0].itemBlocks[0].len == 2
+    check blocks[0].itemBlocks[0][1].kind == bkList
+    check blocks[0].itemBlocks[0][1].listKind == lkUnordered
+    check spansText(blocks[0].itemBlocks[0][1].items[0]) == "Sub-bullet nests under item one"
 
 suite "inline emphasis in docs markdown_view (MockRenderer + SSR, dual-target)":
   test "renders **strong**, *em*, and ***both*** identically in tree and SSR modes":
@@ -60,7 +64,7 @@ suite "inline emphasis in docs markdown_view (MockRenderer + SSR, dual-target)":
     let html = renderMarkdownBodyHtml(blocks)
     check html.contains("<strong>strong</strong>")
     check html.contains("<em>italic</em>")
-    check html.contains("<strong><em>both</em></strong>")
+    check html.contains("<em><strong>both</strong></em>")
 
   test "renders cross-span emphasis wrapping inline code and links":
     let blocks = parseMarkdownBlocks("Read **the `repro.nim` [guide](/guide)** carefully.")

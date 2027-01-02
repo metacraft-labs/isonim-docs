@@ -31,10 +31,10 @@
 ## path. They are excluded from the rewriting pre-commit hooks so their
 ## bytes stay what is tested.
 ##
-## Prose expectations update only maximal (strike, autolink, separate title,
-## quote), rtl (quote) and dark (quote). The other four recorded outlines are
-## byte-identical to the extraction baseline. These are AST expectations;
-## site-build HTML goldens are not regenerated.
+## Prose expectations record the shared CommonMark emphasis, nested-list,
+## setext-heading, and thematic-break AST nodes across the fixture set;
+## `images-off` stays byte-identical to the extraction baseline. These are
+## AST expectations; site-build HTML goldens are not regenerated.
 ##
 ## No test doubles: both paths are the real modules.
 
