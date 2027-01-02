@@ -64,7 +64,7 @@ over the shared `codetracer-docs.tokens.json`:
 
 ```bash
 just design                   # builds + serves the editor at http://127.0.0.1:8080
-just design 8080 0.0.0.0      # reachable on the LAN
+just design 8090              # on another port; loopback only, see design/README.md
 just design-build             # build the editor JS bundle only (no server)
 ```
 

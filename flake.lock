@@ -2890,11 +2890,11 @@
         "nixpkgs": "nixpkgs_18"
       },
       "locked": {
-        "lastModified": 1798869074,
-        "narHash": "sha256-UV+TlS2+ANsiobuRW4xyDY6WlqM3UtNvGIaDV0kvWB0=",
+        "lastModified": 1798901108,
+        "narHash": "sha256-iG8CCvvhQ62Rn5A4GPghBSCquExBxo3cWc3RnWyep7k=",
         "owner": "metacraft-labs",
         "repo": "isonim",
-        "rev": "76c3d367a4667f5c401c2df27e4e2fb2961f93a8",
+        "rev": "5664099116125810c0eed5cd0c08841b837fefdc",
         "type": "github"
       },
       "original": {

@@ -16,8 +16,19 @@ dependency of that shell, so there is no need to `nix develop ../../isonim`):
 
 ```bash
 just design                   # build the editor JS + serve at http://127.0.0.1:8080
-just design 8080 0.0.0.0      # reachable on the LAN
+just design 8090              # on another port
 ```
+
+isonim's launcher (`../../../isonim/tools/editor_server.py`) listens on that
+port and starts two servers that only it talks to: `serve.nim`, and the daemon
+behind the editor's agent API. It builds the daemon in the isonim checkout
+first, which needs `repro` on `PATH` and takes minutes the first time; `just design 8080 127.0.0.1
+--daemon-binary <file>` takes one that is built. It listens on loopback only,
+because the page can write files and talk to agents. From another machine:
+`ssh -L 8080:127.0.0.1:8080 <host>`.
+
+`just design-launch` starts what is already built, and `just
+test-design-launch` tests it.
 
 You can also launch it straight from a docs site you're working on — the book or
 the IsoNim user docs both have a `just design` that delegates here:
@@ -43,7 +54,7 @@ Build just the editor JS bundle (no server) with `just design-build`.
    only their own `--docs-*` tokens; the component previews render the real docs
    components themed by the current tokens.
 3. Editing a token updates the preview instantly. Clicking **Save** issues a
-   same-origin `POST /__isonim_save` to `design/serve.nim`, which runs a
+   same-origin `POST /__isonim_save`, passed on to `design/serve.nim`, which runs a
    structure-preserving text patch on
    `codetracer-docs.tokens.json` (only the edited light/dark literal changes;
    siblings, order and formatting are preserved; malformed/unknown edits are

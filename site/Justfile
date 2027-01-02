@@ -71,10 +71,32 @@ serve-docs:
 # of opening design/index.html as a file:// -- required for the save `fetch` to
 # reach the server same-origin. Build the bundle without serving via `just
 # design-build`.)
-design port='8080' host='127.0.0.1':
-    {{rq}} nim js --hints:off -o:design/build/design_editor.js design/main.nim
+#
+# isonim's launcher (../../isonim/tools/editor_server.py) is what listens. It
+# runs the daemon behind the editor's agent API and keeps design/serve.nim
+# behind itself, so the agent API, the save and bindings routes and the live
+# reload share one origin. It listens on loopback only; from another machine,
+# use `ssh -L 8080:127.0.0.1:8080 <host>`. It builds the daemon in ../../isonim
+# first, with `repro`, unless ARGS say otherwise: `--daemon-binary <file>` takes a built
+# one, `--daemon-url <url>` a running one.
+design port='8080' host='127.0.0.1' *ARGS: design-build design-server-build
+    @just design-launch {{port}} {{host}} {{ARGS}}
+
+# `design` without its builds.
+design-launch port='8080' host='127.0.0.1' *ARGS:
     @echo "design editor on http://{{host}}:{{port}}/  (Ctrl-C to stop; run 'just dev-docs' in another shell to see saves hot-reload the docs)"
-    {{rq}} nim c -r --hints:off design/serve.nim {{port}} {{host}}
+    @exec python3 ../../isonim/tools/editor_server.py --directory design \
+      --project-root .. --bind {{host}} --port {{port}} {{ARGS}} \
+      --frontend-command "$PWD/design/build/design-save-server"
+
+# The editor's native save server, which `design-launch` starts.
+design-server-build:
+    {{rq}} nim c --hints:off -o:design/build/design-save-server design/serve.nim
+
+# The editor as `design-launch` starts it, on a free port with a home
+# directory of its own. `ISONIM_REVIEW_BINARY=<file>` takes a built daemon.
+test-design-launch: design-build design-server-build
+    python3 design/tests/test_design_launch.py
 
 # Build the design editor JS bundle only (no server) -- e.g. for the harness
 # JS build check.

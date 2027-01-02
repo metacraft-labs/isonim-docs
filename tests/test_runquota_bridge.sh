@@ -252,7 +252,7 @@ leased_count() {
 # The three recipes CI runs directly (`ci-docs`), the other root recipes that
 # compile, and site/Justfile's.
 cases=(docs-test-c docs-test-js docs-smoke docs-build docs-dev docs-cli
-  test-content-tools site:test site:build site:serve-docs site:design-build)
+  test-content-tools site:test site:build site:serve-docs site:design-build site:design-server-build)
 for recipe in "${cases[@]}"; do
   want="$(leased_count "${recipe}")"
   before="$(grep -c '^start ' "${log}" || true)"

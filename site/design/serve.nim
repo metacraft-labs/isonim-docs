@@ -162,13 +162,18 @@ proc newDesignSaveServer*(): DevServer =
     bindingsPath = docsBindingsEndpoint)
 
 when isMainModule:
-  let port = if paramCount() >= 1: parseInt(paramStr(1)) else: 8080
+  # An argument wins over the environment, in which isonim's launcher names
+  # the private address it reaches this server at.
+  let port = if paramCount() >= 1: parseInt(paramStr(1))
+             elif getEnv("PORT").len > 0: parseInt(getEnv("PORT"))
+             else: 8080
   let host =
     if paramCount() >= 2: paramStr(2)
+    elif getEnv("ISONIM_EDITOR_BIND").len > 0: getEnv("ISONIM_EDITOR_BIND")
     elif existsEnv("AH_DEV_HOST"): getEnv("AH_DEV_HOST")
     else: "127.0.0.1"
   let server = newDesignSaveServer()
-  stdout.writeLine "isonim-docs design editor -> http://" & host & ":" & $port &
+  stdout.writeLine "design save server -> http://" & host & ":" & $port &
     "  (foundation Save persists to " & docsDesignSystemPath & ")"
   stdout.writeLine "  run `just dev-docs` in another shell to see the saved edit " &
     "hot-reload the live docs."
