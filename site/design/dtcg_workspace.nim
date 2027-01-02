@@ -578,30 +578,41 @@ proc docsPreviewHook*(tokensAccessor: proc(): seq[FoundationTokenEntry] {.closur
 # to call `persist(varName, side, value)` -- the JS harness supplies a `persist`
 # that `fetch`es the dev-server save route; a native test supplies a capturing
 # one and drives the FULL transaction on the C target. The adapter never patches
-# text itself (the server owns the structure-preserving M4 writeback); it holds
-# a placeholder document so the transaction's read/patch/write steps have
-# non-empty content to move through, and `allowMissingExpectedOldValue` so a
-# resolved token value that is not literally present in the placeholder does not
-# trip the source-conflict guard.
+# text itself (the server owns the structure-preserving M4 writeback); the
+# document it shows the transaction is a list of the saved token values.
+# `allowMissingExpectedOldValue` keeps a token whose value the editor resolved
+# differently from tripping the source-conflict guard.
 
 type DocsFoundationPersist* = proc(varName, side, value: string): bool {.closure.}
   ## Project-owned persistence of one foundation edit. Returns whether the save
   ## succeeded. Pure interface: no filesystem / network types leak here, so the
   ## adapter compiles on both the C and JS targets.
 
-const docsAdapterPlaceholder = "docs-token-layer"
-  ## Non-empty stand-in `readFile` content: the docs adapter defers the real
-  ## patch to the server, so the transaction only needs SOME non-empty document
-  ## to carry through read -> patch -> write.
+proc docsTokenLine(varName, value: string): string =
+  varName & "=" & value.splitWhitespace.join(" ")
+
+proc setDocsTokenLine(lines: var seq[string]; line: string) =
+  ## Puts `line` in the place of its variable's line, or at the end.
+  let name = line[0 .. line.find('=')]
+  for existing in lines.mitems:
+    if existing.startsWith(name):
+      existing = line
+      return
+  lines.add line
 
 proc docsWorkspaceEditAdapter*(tokens: seq[FoundationTokenEntry];
     persist: DocsFoundationPersist; side = "light"): WorkspaceEditAdapter =
-  ## A `WorkspaceEditAdapter` over the docs foundation tokens whose `writeFile`
-  ## flushes each pending foundation edit through `persist`. `patchFile` records
-  ## the edit's `--docs-*` variable + new value (resolved from the plan exactly
-  ## as `docsVarForPlan` does); `writeFile` replays them through `persist`. One
-  ## schema entry per token maps the editor's `SourceEditPlan` back onto a
-  ## write target.
+  ## A `WorkspaceEditAdapter` over the docs foundation tokens. The file it
+  ## shows the editor is not the token file, which only the server patches: it
+  ## is one `--docs-*=value` line per token, as last saved. `patchFile`
+  ## replaces a token's line (its variable resolved from the plan exactly as
+  ## `docsVarForPlan` does) and changes nothing else, because the editor also
+  ## calls it to check an edit that it does not write. `writeFile` hands the
+  ## lines that differ from the last save to `persist`, so an undo of a saved
+  ## edit is a save like any other. A refusal of one line takes the accepted
+  ## ones back: the editor then counts the whole save as not done. One schema
+  ## entry per token maps the editor's `SourceEditPlan` back onto a write
+  ## target.
   var schema: seq[WorkspaceEditableSchemaEntry]
   for t in tokens:
     schema.add WorkspaceEditableSchemaEntry(
@@ -614,27 +625,41 @@ proc docsWorkspaceEditAdapter*(tokens: seq[FoundationTokenEntry];
       property: t.property)
   result = WorkspaceEditAdapter(schema: schema,
     allowMissingExpectedOldValue: true)
-  let pending = new(seq[tuple[varName, side, value: string]])
-  pending[] = @[]
+  let saved = new(seq[string])
+  for t in tokens:
+    # The value was compiled in, and the token file may have another by now.
+    # The space makes the line differ from any edit, so that applying this
+    # very value is a write.
+    saved[].add docsTokenLine((if t.property.len > 0: t.property else: t.key), t.value) & " "
   let capturedSide = side
   let capturedPersist = persist
   result.readFile = proc(file: string): WorkspaceReadResult =
-    WorkspaceReadResult(ok: true, content: docsAdapterPlaceholder)
+    WorkspaceReadResult(ok: true, content: saved[].join("\n"))
   result.patchFile = proc(plan: SourceEditPlan; content: string;
       entry: WorkspaceEditableSchemaEntry): WorkspacePatchResult =
     let varName = if plan.property.len > 0: plan.property else: plan.tokenName
-    pending[].add (varName, capturedSide, plan.newValue)
+    var lines = content.splitLines
+    lines.setDocsTokenLine(docsTokenLine(varName, plan.newValue))
     WorkspacePatchResult(ok: true, patch: WorkspaceFilePatch(
       file: DocsThemeSource,
-      afterContent: content,          # server owns the real patch; keep non-empty
+      afterContent: lines.join("\n"),
       affectedStory: entry.story,
       fullReload: false))
   result.writeFile = proc(file, content: string): WorkspaceOperationResult =
+    proc send(line: string): bool =
+      let parts = line.split('=', maxsplit = 1)
+      capturedPersist(parts[0], capturedSide, parts[1].strip)
     var ok = true
-    for edit in pending[]:
-      if not capturedPersist(edit.varName, edit.side, edit.value):
-        ok = false
-    pending[] = @[]
+    var accepted: seq[string]
+    for line in content.splitLines:
+      if line in saved[]: continue
+      if send(line): accepted.add line
+      else: ok = false
+    if ok: saved[] = content.splitLines
+    else:
+      for line in accepted:
+        for before in saved[]:
+          if before.startsWith(line[0 .. line.find('=')]): discard send(before)
     if ok: WorkspaceOperationResult(ok: true)
     else: WorkspaceOperationResult(ok: false,
       message: "docs foundation save failed",

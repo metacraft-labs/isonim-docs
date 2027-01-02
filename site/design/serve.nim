@@ -170,7 +170,7 @@ when isMainModule:
   let host =
     if paramCount() >= 2: paramStr(2)
     elif getEnv("ISONIM_EDITOR_BIND").len > 0: getEnv("ISONIM_EDITOR_BIND")
-    elif existsEnv("AH_DEV_HOST"): getEnv("AH_DEV_HOST")
+    elif getEnv("AH_DEV_HOST").len > 0: getEnv("AH_DEV_HOST")
     else: "127.0.0.1"
   let server = newDesignSaveServer()
   stdout.writeLine "design save server -> http://" & host & ":" & $port &

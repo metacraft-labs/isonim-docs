@@ -291,6 +291,86 @@ suite "M4b: clicking Save persists to disk (full headless loop)":
         found = true
     check found
 
+  test "two values for one token are one write, and a saved edit can be undone":
+    let path = mkDocsCopy()
+    defer: removeDir(path.parentDir)
+    let orig = readFile(path)
+    var writes: seq[string]
+    let persist: DocsFoundationPersist =
+      proc(varName, side, value: string): bool =
+        writes.add varName & "=" & value
+        try:
+          discard applyDocsTokenEdit(path, varName, value, side)
+          true
+        except DtcgWriteError:
+          false
+    let vm = createEditorVM(metacraftEditorWorkspace(metacraftDocsTokenLayer(),
+      designSystemTokens(), foundationSave = persist))
+
+    check vm.editFoundationToken("--docs-accent", "#111111").status == pesAccepted
+    check vm.editFoundationToken("--docs-accent", "#123456").status == pesAccepted
+    check vm.editFoundationToken("--docs-link", "#654321").status == pesAccepted
+    check vm.runEditorCommand(eckSave).status == ecsSucceeded
+    check writes == @["--docs-accent=#123456", "--docs-link=#654321"] or
+          writes == @["--docs-link=#654321", "--docs-accent=#123456"]
+
+    writes = @[]
+    check vm.runEditorCommand(eckUndo).status == ecsSucceeded
+    if vm.workspaceEditStage.val == wesDirty:
+      check vm.runEditorCommand(eckSave).status == ecsSucceeded
+    check writes.len == 1
+    check sideLiteral(readFile(path), "--docs-link", "light") ==
+          sideLiteral(orig, "--docs-link", "light")
+    check sideLiteral(readFile(path), "--docs-accent", "light") == "#123456"
+
+  test "applying the value the editor was built with is a write":
+    # The file can have moved on: the page is rebuilt less often than it saves.
+    var writes: seq[string]
+    let persist: DocsFoundationPersist =
+      proc(varName, side, value: string): bool =
+        writes.add varName & "=" & value
+        true
+    let vm = createEditorVM(metacraftEditorWorkspace(metacraftDocsTokenLayer(),
+      designSystemTokens(), foundationSave = persist))
+    var shown = ""
+    for t in vm.foundations.tokens.val:
+      if t.property == "--docs-accent": shown = t.value
+    check shown.len > 0
+    check vm.editFoundationToken("--docs-accent", "#123456").status == pesAccepted
+    check vm.editFoundationToken("--docs-accent", shown).status == pesAccepted
+    check vm.runEditorCommand(eckSave).status == ecsSucceeded
+    check writes == @["--docs-accent=" & shown]
+
+  test "a partly refused save takes its accepted edits back, and a retry sends both":
+    let path = mkDocsCopy()
+    defer: removeDir(path.parentDir)
+    let orig = readFile(path)
+    var refuse = true
+    let persist: DocsFoundationPersist =
+      proc(varName, side, value: string): bool =
+        if refuse and varName == "--docs-link": return false
+        try:
+          discard applyDocsTokenEdit(path, varName, value, side)
+          true
+        except DtcgWriteError:
+          false
+    let vm = createEditorVM(metacraftEditorWorkspace(metacraftDocsTokenLayer(),
+      designSystemTokens(), foundationSave = persist))
+    check vm.editFoundationToken("--docs-accent", "#123456").status == pesAccepted
+    check vm.editFoundationToken("--docs-link", "#654321").status == pesAccepted
+    check vm.runEditorCommand(eckSave).status != ecsSucceeded
+    check readFile(path) == orig
+
+    refuse = false
+    check vm.runEditorCommand(eckSave).status == ecsSucceeded
+    check sideLiteral(readFile(path), "--docs-accent", "light") == "#123456"
+    check sideLiteral(readFile(path), "--docs-link", "light") == "#654321"
+    for _ in 1 .. 2:
+      check vm.runEditorCommand(eckUndo).status == ecsSucceeded
+      if vm.workspaceEditStage.val == wesDirty:
+        check vm.runEditorCommand(eckSave).status == ecsSucceeded
+    check readFile(path) == orig
+
   test "a writeback-rejected Save leaves the file byte-identical and stays dirty":
     # If the real writeback rejects the edit (persist returns false), the VM
     # surfaces a failed save and the file is never touched -- same guarantee the
